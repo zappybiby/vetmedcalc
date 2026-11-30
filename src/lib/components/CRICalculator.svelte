@@ -39,12 +39,16 @@
   let desiredDose: number | '' = '';
   let durationHr: number | '' = '';
   let desiredRateMlPerHr: number | '' = '';
+  let targetKind: 'rate' | 'concentration' = 'rate';
+  let desiredConcentration: number | '' = '';
+  let concentrationUnit: 'mg' | 'mcg' = 'mg';
+  let fluidLimitMlKgDay: number | '' = '';
 
-  let enableDilution = false;
-  $: {
-    const rate = desiredRateMlPerHr;
-    const rNum = rate === '' || rate == null ? NaN : (typeof rate === 'number' ? rate : Number(rate));
-    enableDilution = Number.isFinite(rNum) && rNum > 0;
+  function changeConcentrationUnit(next: 'mg' | 'mcg') {
+    if (desiredConcentration != null && desiredConcentration !== '' && next !== concentrationUnit) {
+      desiredConcentration = Number((desiredConcentration * (next === 'mcg' ? 1000 : 0.001)).toPrecision(12));
+    }
+    concentrationUnit = next;
   }
 
   let unitFlash = false;
@@ -98,15 +102,19 @@
   }
 
   let vm: CRIViewModel | null = null;
-  $: vm = buildCRIViewModel({
-    enableDilution,
+  $: outcome = buildCRIViewModel({
     p,
     med,
     desiredDose,
     doseUnit,
     durationHr,
-    desiredRateMlPerHr,
+    desiredRateMlPerHr: targetKind === 'rate' ? desiredRateMlPerHr : '',
+    targetConcentrationMgMl: targetKind === 'concentration' && desiredConcentration != null && desiredConcentration !== ''
+      ? desiredConcentration / (concentrationUnit === 'mcg' ? 1000 : 1) : undefined,
+    maxFluidMlKgDay: fluidLimitMlKgDay,
+    concentrationUnit: targetKind === 'concentration' ? concentrationUnit : 'mg',
   });
+  $: vm = outcome && 'resultCard' in outcome ? outcome : null;
 
   let prepareLines: PrepareLine[] = [];
   $: prepareLines = vm
@@ -228,99 +236,93 @@
 
 <section class="ui-tool-stack text-slate-200" aria-label="CRI calculator">
   <article class="ui-card ui-card-padding grid gap-2 sm:gap-3">
-    <div class="cri-inputs grid min-w-0 grid-cols-2 items-end gap-2 sm:gap-2.5 xl:grid-cols-[minmax(220px,1.45fr)_minmax(220px,1.25fr)_minmax(104px,0.55fr)_minmax(120px,0.65fr)]">
-      <div class="col-span-2 flex min-w-0 flex-col gap-1.5 xl:col-span-1">
-        <label class="ui-label" for="cri-med">Medication</label>
-        <select id="cri-med" bind:value={medId} class="field-select">
-          <option value={CUSTOM_MEDICATION_ID}>Custom</option>
-          {#each MEDICATIONS as m}
-            <option value={m.id}>
-              {m.name} — {formatConcDisplay(m)}
-            </option>
-          {/each}
-        </select>
-      </div>
+    <div class="cri-inputs">
+      <div class="cri-layout">
+        <section class="cri-section cri-infusion" aria-labelledby="cri-infusion-title">
+          <h3 class="cri-section-title" id="cri-infusion-title">Infusion</h3>
+          <div class="cri-field cri-full">
+            <label for="cri-med">Medication</label>
+            <select id="cri-med" bind:value={medId} class="field-select">
+              <option value={CUSTOM_MEDICATION_ID}>Custom</option>
+              {#each MEDICATIONS as m}
+                <option value={m.id}>{m.name} — {formatConcDisplay(m)}</option>
+              {/each}
+            </select>
+          </div>
+          <div class="cri-field">
+            <label for="cri-dose">Dose</label>
+            <div class="cri-dose-value">
+              <input id="cri-dose" class="field-control" type="number" min="0" step="0.001"
+                bind:value={desiredDose} inputmode="decimal" placeholder="0.4" />
+              <select bind:value={doseUnit} aria-label="Dose unit" class="field-select" class:unit-flash={unitFlash}>
+                <option value="mg/kg/hr">mg/kg/hr</option>
+                <option value="mg/kg/min">mg/kg/min</option>
+                <option value="mg/kg/day">mg/kg/day</option>
+                <option value="mcg/kg/hr">mcg/kg/hr</option>
+                <option value="mcg/kg/min">mcg/kg/min</option>
+              </select>
+            </div>
+          </div>
+          <div class="cri-field">
+            <label for="cri-duration">Duration</label>
+            <div class="cri-quantity cri-hours">
+              <input id="cri-duration" class="field-control" type="number" min="0" step="0.1"
+                bind:value={durationHr} inputmode="decimal" placeholder="12" aria-describedby="cri-duration-unit" />
+              <span class="cri-unit" id="cri-duration-unit">hr</span>
+            </div>
+          </div>
+          {#if isCustomDrug}
+            <div class="cri-extra-fields cri-full">
+              <div class="cri-field">
+                <label for="cri-custom-name">Drug name</label>
+                <input id="cri-custom-name" class="field-control" type="text" bind:value={customDrugName} autocomplete="off" />
+              </div>
+              <div class="cri-field">
+                <label for="cri-custom-concentration">Stock concentration</label>
+                <div class="cri-quantity">
+                  <input id="cri-custom-concentration" class="field-control" type="number" min="0" step="0.001"
+                    inputmode="decimal" bind:value={customConcentrationMgMl} aria-describedby="cri-stock-unit" />
+                  <span class="cri-unit" id="cri-stock-unit">mg/mL</span>
+                </div>
+              </div>
+            </div>
+          {/if}
+        </section>
 
-      {#if isCustomDrug}
-        <div class="flex min-w-0 flex-col gap-1.5">
-          <label class="ui-label" for="cri-custom-name">Drug name</label>
-          <input
-            id="cri-custom-name"
-            class="field-control"
-            type="text"
-            bind:value={customDrugName}
-            autocomplete="off"
-          />
-        </div>
-
-        <div class="flex min-w-0 flex-col gap-1.5 xl:col-span-2">
-          <label class="ui-label" for="cri-custom-concentration">Stock concentration <span class="normal-case">(mg/mL)</span></label>
-          <input
-            id="cri-custom-concentration"
-            class="field-control"
-            type="number"
-            min="0"
-            step="0.001"
-            bind:value={customConcentrationMgMl}
-            inputmode="decimal"
-          />
-        </div>
-      {/if}
-
-      <div class={`col-span-2 flex min-w-0 flex-col gap-1.5 ${isCustomDrug ? '' : 'xl:col-span-1'}`}>
-        <label class="ui-label" for="cri-dose">Dose</label>
-        <div class="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-          <input
-            id="cri-dose"
-            class="field-control"
-            type="number"
-            min="0"
-            step="0.001"
-            bind:value={desiredDose}
-            inputmode="decimal"
-            placeholder="0.4"
-          />
-          <select
-            bind:value={doseUnit}
-            aria-label="Dose unit"
-            class="field-select min-w-[7rem] sm:min-w-[8rem]"
-            class:unit-flash={unitFlash}
-          >
-            <option value="mg/kg/hr">mg/kg/hr</option>
-            <option value="mg/kg/min">mg/kg/min</option>
-            <option value="mg/kg/day">mg/kg/day</option>
-            <option value="mcg/kg/hr">mcg/kg/hr</option>
-            <option value="mcg/kg/min">mcg/kg/min</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <label class="ui-label" for="cri-duration">Duration</label>
-        <input
-          id="cri-duration"
-          class="field-control"
-          type="number"
-          min="0"
-          step="0.1"
-          bind:value={durationHr}
-          inputmode="decimal"
-          placeholder="12 hr"
-        />
-      </div>
-
-      <div class="flex min-w-0 flex-col gap-1.5">
-        <label class="ui-label" for="cri-rate">Dilute to rate</label>
-        <input
-          id="cri-rate"
-          class="field-control"
-          type="number"
-          min="0"
-          step="0.1"
-          bind:value={desiredRateMlPerHr}
-          inputmode="decimal"
-          placeholder="ml/hr"
-        />
+        <section class="cri-section cri-dilution" aria-labelledby="cri-dilution-title">
+          <h3 class="cri-section-title" id="cri-dilution-title">Dilution <span>optional</span></h3>
+          <div class="cri-field">
+            <div class="cri-switch" role="group" aria-label="Dilution target">
+              <button type="button" aria-pressed={targetKind === 'rate'} on:click={() => targetKind = 'rate'}>Target rate</button>
+              <button type="button" aria-pressed={targetKind === 'concentration'} on:click={() => targetKind = 'concentration'}>Concentration</button>
+            </div>
+            {#if targetKind === 'rate'}
+              <div class="cri-quantity">
+                <input id="cri-rate" class="field-control" type="number" min="0" step="any" inputmode="decimal"
+                  aria-label="Target rate" aria-describedby="cri-rate-unit" bind:value={desiredRateMlPerHr} />
+                <span class="cri-unit" id="cri-rate-unit">mL/hr</span>
+              </div>
+            {:else}
+              <div class="cri-quantity cri-strength">
+                <input id="cri-final-conc" class="field-control" type="number" min="0" step="any" inputmode="decimal"
+                  aria-label="Final concentration" aria-describedby="cri-conc-unit" bind:value={desiredConcentration} />
+                <select id="cri-conc-unit" class="field-select cri-unit-select" aria-label="Final concentration unit" value={concentrationUnit}
+                  on:change={event => changeConcentrationUnit(event.currentTarget.value as 'mg' | 'mcg')}>
+                  <option value="mg">mg/mL</option>
+                  <option value="mcg">mcg/mL</option>
+                </select>
+              </div>
+            {/if}
+          </div>
+          <div class="cri-field">
+            <label for="cri-fluid-limit">Max fluid rate</label>
+            <div class="cri-quantity cri-fluid">
+              <input id="cri-fluid-limit" class="field-control" type="number" min="0" step="any" inputmode="decimal"
+                aria-describedby="cri-fluid-unit" bind:value={fluidLimitMlKgDay} />
+              <span class="cri-unit" id="cri-fluid-unit">mL/kg/day</span>
+            </div>
+          </div>
+        </section>
       </div>
     </div>
 
@@ -329,6 +331,9 @@
     {/if}
   </article>
 
+  {#if outcome && 'error' in outcome}
+    <div class={`${alertBase} ${alertStyles.warn}`} role="alert">{outcome.error}</div>
+  {/if}
   {#if vm}
     {#if vm.alerts.length}
       <div class="grid gap-2 md:grid-cols-2" aria-live="polite">
@@ -420,9 +425,210 @@
 </section>
 
 <style>
+  .cri-inputs {
+    container-type: inline-size;
+    --field-gap: 6px;
+    --caption-height: 29px;
+    --input-height: 36px;
+  }
+
+  .cri-layout {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 24px;
+  }
+
+  .cri-layout::before {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 50%;
+    width: 1px;
+    background: var(--ui-divider);
+    content: '';
+  }
+
+  .cri-section {
+    display: grid;
+    min-width: 0;
+    gap: var(--field-gap) 10px;
+    align-content: start;
+  }
+
+  .cri-infusion { grid-template-columns: minmax(0, 2.1fr) minmax(0, 1fr); }
+  .cri-dilution { grid-template-columns: minmax(0, 1fr); }
+  .cri-section-title, .cri-full { grid-column: 1 / -1; }
+
+  .cri-section-title {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    margin: 0;
+    color: var(--ui-text-100);
+    font: inherit;
+    font-size: 15px;
+    font-weight: 650;
+    line-height: 20px;
+  }
+
+  .cri-section-title span, .cri-unit {
+    color: var(--ui-text-300);
+    font-size: 12px;
+    font-weight: 400;
+  }
+
+  .cri-section-title span { line-height: 1; }
+
+  .cri-field {
+    display: grid;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: var(--caption-height) var(--input-height);
+    align-items: stretch;
+    gap: var(--field-gap);
+  }
+
+  .cri-field > label {
+    display: flex;
+    align-items: center;
+    margin: 0;
+    color: var(--ui-text-200);
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 18px;
+  }
+
+  .cri-field .field-control, .cri-field .field-select {
+    box-sizing: border-box;
+    width: 100%;
+    height: var(--input-height);
+    min-height: var(--input-height);
+    margin: 0;
+    padding-block: 4px;
+  }
+
+  .cri-dose-value, .cri-extra-fields {
+    display: grid;
+    min-width: 0;
+    gap: 6px;
+  }
+
+  .cri-dose-value { grid-template-columns: minmax(0, 1fr) max-content; }
+  .cri-dose-value .field-select {
+    width: auto;
+    padding-inline: 8px 25px;
+    background-position: right 6px center;
+  }
+  .cri-extra-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; }
+
+  .cri-quantity {
+    position: relative;
+    min-width: 0;
+    --suffix-space: 54px;
+  }
+
+  .cri-quantity .field-control { padding-inline-end: var(--suffix-space); }
+  .cri-hours { --suffix-space: 31px; }
+  .cri-fluid { --suffix-space: 78px; }
+  .cri-strength { --suffix-space: 92px; }
+
+  .cri-unit {
+    position: absolute;
+    inset-inline-end: 9px;
+    top: 50%;
+    transform: translateY(-50%);
+    line-height: 16px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  .cri-strength .cri-unit-select {
+    position: absolute;
+    inset-block-start: 2px;
+    inset-inline-end: 2px;
+    height: calc(100% - 4px);
+    min-height: 0;
+    width: 82px;
+    border: 0;
+    border-inline-start: 1px solid var(--ui-divider);
+    border-radius: 0 6px 6px 0;
+    box-shadow: none;
+    padding-inline: 7px 21px;
+    background-color: transparent;
+    background-position: right 5px center;
+    font-size: 13px;
+  }
+
+  .cri-switch {
+    display: inline-flex;
+    justify-self: start;
+    align-items: stretch;
+    isolation: isolate;
+    max-width: 100%;
+    border-radius: 5px;
+    background: var(--ui-field-bg);
+    box-shadow: inset 0 0 0 1px var(--ui-field-border);
+  }
+
+  .cri-switch button {
+    position: relative;
+    margin: 0;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ui-text-200);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 550;
+    line-height: 18px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .cri-switch button:first-child { border-radius: 5px 0 0 5px; }
+  .cri-switch button:last-child { border-radius: 0 5px 5px 0; }
+
+  .cri-switch button[aria-pressed='true'] {
+    background: color-mix(in srgb, var(--ui-accent-border) 10%, var(--ui-field-bg));
+    box-shadow: inset 0 0 0 1px var(--ui-field-border);
+    color: var(--ui-text-100);
+  }
+
+  .cri-switch button[aria-pressed='true']::after {
+    position: absolute;
+    inset-inline: 7px;
+    bottom: 2px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--ui-accent-border);
+    pointer-events: none;
+    content: '';
+  }
+
+  .cri-switch button:focus-visible {
+    z-index: 1;
+    outline: 2px solid var(--ui-accent-border);
+    outline-offset: 2px;
+  }
+
+  @media (hover: hover) {
+    .cri-switch button[aria-pressed='false']:hover { background: var(--ui-hover-surface); }
+  }
+
+  @container (max-width: 36.5rem) {
+    .cri-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .cri-layout::before { display: none; }
+    .cri-dilution { border-block-start: 1px solid var(--ui-divider); padding-block-start: 12px; }
+  }
+
+  @container (max-width: 17rem) {
+    .cri-infusion, .cri-extra-fields { grid-template-columns: minmax(0, 1fr); }
+  }
+
   @media (max-width: 767px) {
-    .cri-inputs { gap: 8px; }
-    .cri-inputs .field-control, .cri-inputs .field-select { min-height: 40px; padding-block: 4px; }
+    .cri-inputs { --input-height: 40px; }
     .cri-summary-cell { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding-block: 8px; }
     .cri-summary-cell .ui-label-strong { font-size: 10px; white-space: nowrap; }
     .cri-summary-cell .ui-result-value { font-size: 15px; font-weight: 600; text-align: right; }
@@ -431,8 +637,10 @@
     .cri-calculation-step { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 4px 0 8px; }
     .cri-calculation-step + .cri-calculation-step { border-top: 1px solid var(--ui-result-divider); padding-top: 12px; }
   }
-  @media (min-width: 1024px) {
-    .cri-inputs { max-width: 54rem; }
-    #cri-custom-concentration { max-width: 12rem; }
+
+  @media (pointer: coarse) {
+    .cri-inputs { --input-height: 44px; --caption-height: 44px; }
+    .cri-switch button { padding-inline: 12px; }
+    .cri-strength .cri-unit-select { height: var(--input-height); inset-block-start: 0; }
   }
 </style>

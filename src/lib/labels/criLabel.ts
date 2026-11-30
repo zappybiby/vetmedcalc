@@ -88,10 +88,6 @@ function formatMassMg(valueMg: number): string {
   return `${trimFixed(valueMg, decimalsForCompactValue(valueMg))} mg`;
 }
 
-function formatConcentrationMgPerMl(valueMgPerMl: number): string {
-  return `${valueMgPerMl.toFixed(4)} mg/mL`;
-}
-
 function formatStockConcentration(medication: MedicationDef): string {
   const mgPerMl = concentrationMgPerMl(medication);
 
@@ -105,21 +101,6 @@ function formatStockConcentration(medication: MedicationDef): string {
 function formatWeightKg(weightKg: number | null | undefined): string {
   if (weightKg == null || Number.isNaN(weightKg)) return '-- kg';
   return `${trimFixed(weightKg, 2)} kg`;
-}
-
-function formatDeliveredDoseForLabel(doseText: string): string {
-  const match = doseText.match(/^(-?\d+(?:\.\d+)?)\s+(.+)$/);
-  if (!match) return doseText;
-
-  const value = Number(match[1]);
-  const unit = match[2];
-  if (!Number.isFinite(value) || !unit) return doseText;
-
-  return `${value.toFixed(1)} ${unit}`;
-}
-
-function formatPumpRateForLabel(valueMlPerHr: number): string {
-  return `${trimFixed(valueMlPerHr, 2)} mL/hr`;
 }
 
 function findDrawCard(viewModel: CRIViewModel, kind: DrawCard['kind']): DrawCard | null {
@@ -156,9 +137,9 @@ export function buildCriLabel(params: CRILabelParams): CRILabelComputed {
     stockVolumeText: stockDraw?.volumeText ?? '--',
     stockMassText: stockMassMg == null ? '--' : formatMassMg(stockMassMg),
     diluentVolumeText: diluentDraw?.volumeText ?? null,
-    finalConcentrationText: formatConcentrationMgPerMl(viewModel.resultCard.finalConcentrationMgPerMl),
-    deliveryDoseText: formatDeliveredDoseForLabel(viewModel.resultCard.deliveredDoseText),
-    deliveryRateText: formatPumpRateForLabel(viewModel.resultCard.pumpRateMlPerHr),
+    finalConcentrationText: viewModel.resultCard.finalConcentrationText,
+    deliveryDoseText: viewModel.resultCard.deliveredDoseText,
+    deliveryRateText: viewModel.resultCard.pumpRateText,
   };
 }
 

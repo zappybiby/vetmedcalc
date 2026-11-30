@@ -2,6 +2,7 @@
 type SearchParams = {
   S_mg_per_mL: number;            // stock mg/mL
   C_target: number;               // requested concentration (may be capped by S)
+  minConcentration?: number;      // minimum strength that can deliver the dose within the fluid limit
   V_target: number;               // target bag volume
   incDrug: number;                // drug syringe increment (mL)
   incDil: number;                 // diluent syringe increment (mL)
@@ -44,7 +45,7 @@ function searchSnappedVolumes(p: SearchParams): SearchOutcome {
 
   const m0 = Math.max(1, Math.round((ratio * p.V_target) / p.incDrug)); // m0 ≈ vStock/incDrug
   const mMin = Math.max(1, m0 - p.spanSteps);
-  const mMax = m0 + p.spanSteps;
+  const mMax = Math.min(m0 + p.spanSteps, Math.ceil(p.maxFillsPerLiquid * p.drugSyr.sizeCc / p.incDrug));
 
   let best: SearchResult | null = null;
   const incDrug = p.incDrug, incDil = p.incDil;
@@ -69,6 +70,7 @@ function searchSnappedVolumes(p: SearchParams): SearchOutcome {
       candidatesConsidered++;
 
       const C_final = p.S_mg_per_mL * (vStock / V);
+      if (p.minConcentration && C_final < p.minConcentration * (1 - 8 * Number.EPSILON)) continue;
       const concErr = Math.abs(C_final - p.C_target) / Math.max(1e-9, p.C_target);
       const volErr = Math.abs(V - p.V_target) / Math.max(1e-9, p.V_target);
 
@@ -155,6 +157,7 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
   const search = searchSnappedVolumes({
     S_mg_per_mL,
     C_target,
+    minConcentration: input.minConcentrationMgPerMl,
     V_target,
     incDrug: drugSyr.incrementMl,
     incDil: dilSyr.incrementMl,
@@ -291,6 +294,7 @@ export type MappingInput = {
   desiredDurationHr: number;         // T_hr
   syringes: readonly SyringeDef[];   // from your SYRINGES list
   typicalRateMlPerHr?: number;       // if you expect to run mostly above/below r_ref
+  minConcentrationMgPerMl?: number;
   // tolerances & search knobs (all optional)
   tolerancePct?: {
     concentration?: number;          // default 1 (%)
