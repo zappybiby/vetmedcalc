@@ -2,7 +2,7 @@ import type { Patient } from '../stores/patient';
 import type { MedicationDef } from '../definitions/types';
 import { SYRINGES } from '../definitions';
 import { chooseSyringeForVolume, computeMixturePlan, normalizeConcToMgPerMl, unitConstant, type DoseUnit } from '../helpers/doseMapping';
-import { formatCriValue as fmt, maxPumpRateForFluidLimit, roundPumpRate, roundToIncrement } from '../helpers/criRounding';
+import { criValuesDiffer, doseDifferenceText, formatCriValue as fmt, maxPumpRateForFluidLimit, roundCalculatedPumpRate, roundCalculatedToIncrement, roundPumpRate } from '../helpers/criRounding';
 
 import { singleDrugSteps, type StepRow } from './criWalkthrough';
 
@@ -24,8 +24,10 @@ export type ResultCard = {
   totalVolumeText: string;
   finalConcentrationMgPerMl: number;
   finalConcentrationText: string;
+  concentrationNoteText?: string;
   pumpRateMlPerHr: number;
   pumpRateText: string;
+  pumpRateNoteText?: string;
   deliveredDoseText: string;
   deliveredMgPerHrText: string;
   deliveredMgPerKgHrText: string;
@@ -36,6 +38,7 @@ export type ResultCard = {
 };
 
 export type StepByStep = {
+  method: string;
   rows: StepRow[];
 };
 
@@ -61,31 +64,6 @@ export type BuildParams = {
 
 // ---------- utilities ----------
 
-function classifyWarning(msg: string): VMAlert['severity'] {
-  const m = msg.toLowerCase();
-  if (m.startsWith('stock too weak')) return 'warn';
-  if (m.includes('exceeds tolerance')) return 'info';
-  if (m.includes('requires') && m.includes('fills')) return 'info';
-  if (m.startsWith('used simple rounding')) return 'info';
-  return 'info';
-}
-
-function convertMgPerKgHr(value: number, unit: DoseUnit): number {
-  switch (unit) {
-    case 'mg/kg/day':
-      return value * 24;
-    case 'mcg/kg/hr':
-      return value * 1000;
-    case 'mcg/kg/min':
-      return (value * 1000) / 60;
-    case 'mg/kg/min':
-      return value / 60;
-    case 'mg/kg/hr':
-    default:
-      return value;
-  }
-}
-
 // ---------- builder ----------
 
 function concise(value: number) {
@@ -96,72 +74,104 @@ function optionalNumber(value: number | '' | undefined) {
   return value == null || value === '' ? undefined : value;
 }
 
-function buildResultCard(volume: number, concentration: number, pumpRate: number, params: BuildParams): ResultCard {
+function concentrationText(value: number, unit: BuildParams['concentrationUnit']) {
+  return unit === 'mcg' ? `${fmt(value * 1000, 4)} mcg/mL` : `${fmt(value, 4)} mg/mL`;
+}
+
+function buildResultCard(volume: number, concentration: number, pumpRate: number, params: BuildParams): ResultCard | null {
   const weightKg = Number(params.p.weightKg);
   const mgPerHr = concentration * pumpRate;
   const mgPerKgHr = mgPerHr / weightKg;
-  const actualDose = convertMgPerKgHr(mgPerKgHr, params.doseUnit);
-  const deliveredDoseText = `${fmt(actualDose, 3)} ${params.doseUnit}`;
-  const prescribedDoseText = `${fmt(Number(params.desiredDose), 3)} ${params.doseUnit}`;
+  const actualDose = mgPerKgHr / unitConstant(params.doseUnit);
+  const actualFluid = pumpRate * 24 / weightKg;
   const runtime = volume / pumpRate;
+  if (![mgPerHr, mgPerKgHr, actualDose, actualFluid, runtime].every(n => Number.isFinite(n) && n > 0)) return null;
+  if (!Number.isSafeInteger(Math.round(pumpRate * 100))) return null;
+  if (params.concentrationUnit === 'mcg' && !Number.isFinite(concentration * 1000)) return null;
+  const deliveredDoseText = `${fmt(actualDose, 3)} ${params.doseUnit}`;
+  const doseDifference = doseDifferenceText(Number(params.desiredDose), actualDose);
+  const prescribedDoseText = `${fmt(Number(params.desiredDose), 3)} ${params.doseUnit}`;
+  const targetStrength = params.targetConcentrationMgMl;
+  const strengthDifference = targetStrength === undefined ? undefined : doseDifferenceText(targetStrength, concentration);
   const duration = Number(params.durationHr);
   const delta = runtime - duration;
+  const timeDifference = Math.abs(delta) >= 1 ? `${fmt(Math.abs(delta))} hr` : `${fmt(Math.abs(delta) * 60, 1)} min`;
   return {
     title: 'Result',
     totalVolumeMl: volume,
     totalVolumeText: `${volume.toFixed(2)} mL`,
     finalConcentrationMgPerMl: concentration,
-    finalConcentrationText: params.concentrationUnit === 'mcg'
-      ? `${fmt(concentration * 1000, 4)} mcg/mL`
-      : `${fmt(concentration, 4)} mg/mL`,
+    finalConcentrationText: concentrationText(concentration, params.concentrationUnit),
+    concentrationNoteText: strengthDifference && targetStrength !== undefined
+      ? `target ${concentrationText(targetStrength, params.concentrationUnit)} · ${strengthDifference}` : undefined,
     pumpRateMlPerHr: pumpRate,
     pumpRateText: `${pumpRate.toFixed(2)} mL/hr`,
     deliveredDoseText,
     deliveredMgPerHrText: `${fmt(mgPerHr, 3)} mg/hr`,
     deliveredMgPerKgHrText: `${fmt(mgPerKgHr, 3)} mg/kg/hr`,
-    fluidMlKgDayText: `${fmt(pumpRate * 24 / weightKg)} mL/kg/day`,
-    doseNoteText: deliveredDoseText !== prescribedDoseText ? `target ${prescribedDoseText}` : undefined,
+    fluidMlKgDayText: `${fmt(actualFluid)} mL/kg/day`,
+    doseNoteText: doseDifference ? `target ${prescribedDoseText} · ${doseDifference}` : undefined,
     runtimeText: `${fmt(runtime)} hr`,
-    runtimeNoteText: Math.abs(delta) >= 0.05 ? `target ${fmt(duration)} hr · ${delta >= 0 ? '+' : ''}${fmt(delta)} hr` : undefined,
+    runtimeNoteText: criValuesDiffer(runtime, duration)
+      ? `target ${fmt(duration)} hr · ${timeDifference} ${delta > 0 ? 'longer' : 'shorter'}` : undefined,
   };
 }
 
 const zeroPumpRateError = { error: 'The pump rate rounds to 0.00 mL/hr at 0.01 mL/hr increments.' };
+const outOfRange = { error: 'The entered values exceed the calculation range.' };
+
+function equipmentAlerts(idealRate: number, card: ResultCard, draws: DrawCard[], idealStock: number, stockIncrement: number): VMAlert[] {
+  const alerts: VMAlert[] = [];
+  if (idealRate < 0.01 && criValuesDiffer(idealRate, 0.01)) {
+    alerts.push({ severity: 'warn', message: `The ordered dose would require ${concise(idealRate)} mL/hr with this preparation, below the first pump setting of 0.01 mL/hr. At ${card.pumpRateText} it delivers ${card.deliveredDoseText}.` });
+  }
+  if (idealStock < stockIncrement && criValuesDiffer(idealStock, stockIncrement)) {
+    alerts.push({ severity: 'warn', message: `The calculated stock drug draw of ${concise(idealStock)} mL is below the first syringe mark of ${stockIncrement} mL. Draw ${draws[0].volumeText}.` });
+  }
+  for (const draw of draws) {
+    if (draw.fills) alerts.push({ severity: 'info', message: `${draw.volumeText} of ${draw.kind === 'stock' ? 'stock drug' : 'diluent'} requires ${draw.fills} syringe fills (${draw.syringeText}).` });
+  }
+  return alerts;
+}
 
 export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: string } | null {
   const { p, med, desiredDose, doseUnit, durationHr, targetConcentrationMgMl } = params;
   const weightKg = Number(p.weightKg);
-  if (!med || ![weightKg, Number(desiredDose), Number(durationHr)].every(n => Number.isFinite(n) && n > 0)) return null;
+  if (!med || p.weightKg == null || optionalNumber(desiredDose) === undefined || optionalNumber(durationHr) === undefined) return null;
   const rateTarget = optionalNumber(params.desiredRateMlPerHr);
   const fluidLimit = optionalNumber(params.maxFluidMlKgDay);
   for (const [name, value] of [
+    ['Patient weight', weightKg], ['Dose', Number(desiredDose)], ['Duration', Number(durationHr)],
     ['Target rate', rateTarget], ['Target concentration', targetConcentrationMgMl], ['Max fluid rate', fluidLimit],
   ] as const) {
     if (value !== undefined && !(Number.isFinite(value) && value > 0)) return { error: `${name} must be greater than zero.` };
   }
+  if (rateTarget !== undefined && targetConcentrationMgMl !== undefined) return { error: 'Choose either a target rate or a target concentration.' };
 
   const dosePerKgHr = unitConstant(doseUnit) * Number(desiredDose); // mg/kg/hr
   const massPerHour = dosePerKgHr * weightKg;
   const stock = normalizeConcToMgPerMl(med.concentration);
-  if (![massPerHour, stock].every(n => Number.isFinite(n) && n > 0)) return { error: 'The entered values exceed the calculation range.' };
+  if (!Number.isFinite(stock) || stock <= 0) return { error: 'Stock drug concentration must be a finite number greater than zero.' };
+  if (!Number.isFinite(massPerHour) || massPerHour <= 0) return outOfRange;
   // ---------- Stock-only path ----------
   if (rateTarget === undefined && targetConcentrationMgMl === undefined && fluidLimit === undefined) {
     const idealRate = massPerHour / stock;
-    const rateMlHr = roundPumpRate(idealRate);
+    const rateMlHr = roundCalculatedPumpRate(idealRate);
     if (rateMlHr === 0) return zeroPumpRateError;
     const targetVol = rateMlHr * Number(durationHr);
-    if (!Number.isFinite(targetVol)) return { error: 'The entered values exceed the calculation range.' };
+    if (!Number.isFinite(targetVol)) return outOfRange;
     const syr = chooseSyringeForVolume(targetVol, SYRINGES);
-    const drawVol = roundToIncrement(targetVol, syr.incrementMl);
-    if (drawVol === 0) return { error: `The stock draw rounds to 0 mL on a syringe with ${syr.incrementMl} mL increments.` };
+    const drawVol = roundCalculatedToIncrement(targetVol, syr.incrementMl);
+    if (drawVol === 0) return { error: `The stock drug draw rounds to 0 mL on a syringe with ${syr.incrementMl} mL increments.` };
     const fills = Math.ceil(drawVol / syr.sizeCc);
+    if (!Number.isFinite(drawVol * stock) || !Number.isSafeInteger(Math.round(drawVol / syr.incrementMl))) return outOfRange;
 
     // Summary cards
     const syringeText = syr.label ?? `${syr.sizeCc} cc`;
     const syringeHasIncrementInfo = syringeText.toLowerCase().includes('increment');
     const drawCard: DrawCard = {
       kind: 'stock',
-      title: 'Stock to Draw Up',
+      title: 'Stock drug to draw up',
       volumeMl: drawVol,
       massMg: drawVol * stock,
       volumeText: `${fmt(drawVol, 2)} mL`,
@@ -171,27 +181,28 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
     };
 
     const resultCard = buildResultCard(drawVol, stock, rateMlHr, params);
+    if (!resultCard) return outOfRange;
     const stepRows = singleDrugSteps(params, resultCard, {
       liquid: med.name, ideal: targetVol, actual: drawVol, syringe: syringeText,
     });
-    return { mode: 'stock', alerts: [], drawCards: [drawCard], resultCard, stepByStep: { rows: stepRows } };
+    return { mode: 'stock', alerts: equipmentAlerts(idealRate, resultCard, [drawCard], targetVol, syr.incrementMl),
+      drawCards: [drawCard], resultCard, stepByStep: { method: 'Undiluted stock drug', rows: stepRows } };
   }
 
   // ---------- Dilution path ----------
   const limitRate = fluidLimit === undefined ? undefined : fluidLimit * weightKg / 24;
   const minConcentration = limitRate === undefined ? undefined : massPerHour / limitRate;
   const requestedRate = targetConcentrationMgMl !== undefined ? massPerHour / targetConcentrationMgMl : rateTarget ?? limitRate!;
-  const constrained = targetConcentrationMgMl !== undefined || limitRate !== undefined;
   const quantities = [requestedRate, requestedRate * Number(durationHr)];
   if (limitRate !== undefined) quantities.push(limitRate, minConcentration!);
   if (!quantities.every(n => Number.isFinite(n) && n > 0)) {
-    return { error: 'The entered values exceed the calculation range.' };
+    return outOfRange;
   }
   if (minConcentration !== undefined && minConcentration > stock * (1 + 8 * Number.EPSILON)) {
-    return { error: `Even undiluted stock requires ${concise(massPerHour / stock)} mL/hr. The fluid limit allows ${concise(limitRate!)} mL/hr for this CRI.` };
+    return { error: `Even undiluted stock drug requires ${concise(massPerHour / stock)} mL/hr. The fluid limit allows ${concise(limitRate!)} mL/hr for this CRI.` };
   }
-  if (targetConcentrationMgMl !== undefined && targetConcentrationMgMl > stock) {
-    return { error: `Target concentration exceeds the stock strength of ${concise(stock)} mg/mL.` };
+  if (targetConcentrationMgMl !== undefined && targetConcentrationMgMl > stock && criValuesDiffer(targetConcentrationMgMl, stock)) {
+    return { error: `Target concentration exceeds the stock drug concentration of ${concise(stock)} mg/mL.` };
   }
   if (limitRate !== undefined && requestedRate > limitRate * (1 + 8 * Number.EPSILON)) {
     return { error: `The target requires ${concise(requestedRate)} mL/hr. The fluid limit allows ${concise(limitRate)} mL/hr and requires at least ${concise(minConcentration!)} mg/mL at this dose.` };
@@ -211,28 +222,25 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
     syringes: SYRINGES,
   });
 
-  const alerts: VMAlert[] = [];
-  if (plan.snappedStockVolumeMl <= 0 || (constrained && plan.optimization.method === 'fallback')) {
-    return { error: 'No measurable preparation was found for the entered targets and stock strength.' };
+  if (plan.snappedStockVolumeMl === 0) {
+    return { error: `The stock drug draw rounds to 0 mL on a syringe with ${plan.stockDraw.incrementMl} mL increments.` };
   }
-  if (constrained && !plan.feasibleAtDesiredRate && massPerHour / requestedRate > stock * (1 + 8 * Number.EPSILON)) {
-    return { error: 'No measurable preparation was found for the entered targets and stock strength.' };
+  if (![plan.neededConcentrationMgPerMl, plan.snappedStockVolumeMl * stock, plan.finalTotalVolumeMl, plan.chosenConcentrationMgPerMl, plan.mappingRateMlPerHr]
+    .every(n => Number.isFinite(n) && n > 0)) return outOfRange;
+  if (![plan.stockDraw, plan.diluentDraw].every(draw => Number.isSafeInteger(Math.round(draw.volumeMl / draw.incrementMl)))) return outOfRange;
+  const preparedStrength = plan.chosenConcentrationMgPerMl;
+  if (minConcentration !== undefined && preparedStrength < minConcentration && criValuesDiffer(preparedStrength, minConcentration)) {
+    return { error: `With the available syringe marks the preparation would require ${concise(plan.mappingRateMlPerHr)} mL/hr for the order. The fluid limit allows ${concise(limitRate!)} mL/hr.` };
   }
-  const pumpRate = rateTarget === undefined ? roundPumpRate(plan.mappingRateMlPerHr, maxPumpSetting) : planningRate;
+  const pumpRate = rateTarget === undefined ? roundCalculatedPumpRate(plan.mappingRateMlPerHr, maxPumpSetting) : planningRate;
   if (pumpRate === 0) return zeroPumpRateError;
   const resultCard = buildResultCard(plan.finalTotalVolumeMl, plan.chosenConcentrationMgPerMl, pumpRate, params);
-  if (maxPumpSetting !== undefined) {
-    const limitDose = convertMgPerKgHr(plan.chosenConcentrationMgPerMl * maxPumpSetting / weightKg, doseUnit);
-    alerts.push({ severity: 'info', message: `This CRI contributes ${resultCard.fluidMlKgDayText}. The maximum setting of ${maxPumpSetting.toFixed(2)} mL/hr delivers ${fmt(limitDose, 3)} ${doseUnit}.` });
-  }
-  for (const msg of plan.warnings) {
-    alerts.push({ severity: classifyWarning(msg), message: msg });
-  }
+  if (!resultCard) return outOfRange;
 
   const drawCards: DrawCard[] = [
     {
       kind: 'stock',
-      title: 'Stock to Draw Up',
+      title: 'Stock drug to draw up',
       volumeMl: plan.snappedStockVolumeMl,
       massMg: plan.snappedStockVolumeMl * stock,
       volumeText: `${fmt(plan.snappedStockVolumeMl, 2)} mL`,
@@ -240,10 +248,10 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
       fills: plan.stockDraw.fills > 1 ? plan.stockDraw.fills : undefined,
     },
   ];
-  if (plan.snappedDiluentVolumeMl > 1e-6) {
+  if (plan.snappedDiluentVolumeMl > 0) {
     drawCards.push({
       kind: 'diluent',
-      title: 'Diluent to Draw Up',
+      title: 'Diluent to draw up',
       volumeMl: plan.snappedDiluentVolumeMl,
       volumeText: `${fmt(plan.snappedDiluentVolumeMl, 2)} mL`,
       syringeText: plan.diluentDraw.syringeLabel ?? `${plan.diluentDraw.syringeSizeMl} cc`,
@@ -251,8 +259,22 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
     });
   }
 
+  const alerts = equipmentAlerts(plan.mappingRateMlPerHr, resultCard, drawCards, plan.rawStockVolumeMl, plan.stockDraw.incrementMl);
+  if (!plan.feasibleAtDesiredRate) {
+    alerts.push({ severity: 'warn', message: `Even undiluted stock drug would require ${concise(massPerHour / stock)} mL/hr for the ordered dose. At ${resultCard.pumpRateText} it delivers ${resultCard.deliveredDoseText}.` });
+  }
+  const nearestSetting = rateTarget === undefined ? roundCalculatedPumpRate(plan.mappingRateMlPerHr) : roundPumpRate(rateTarget);
+  if (maxPumpSetting !== undefined && nearestSetting > maxPumpSetting) {
+    alerts.push({ severity: 'info', message: `The nearest pump setting of ${nearestSetting.toFixed(2)} mL/hr exceeds the fluid limit. Using ${resultCard.pumpRateText} delivers ${resultCard.deliveredDoseText}.` });
+  } else if (rateTarget !== undefined && criValuesDiffer(rateTarget, pumpRate)) {
+    resultCard.pumpRateNoteText = `Requested ${rateTarget} mL/hr · pump increment 0.01 mL/hr`;
+  }
+
   const stepRows = singleDrugSteps(params, resultCard, {
     liquid: med.name, ideal: plan.rawStockVolumeMl, actual: plan.snappedStockVolumeMl, syringe: drawCards[0].syringeText!,
   }, plan, maxPumpSetting);
-  return { mode: 'dilution', alerts, drawCards, resultCard, stepByStep: { rows: stepRows } };
+  const targetMethod = targetConcentrationMgMl !== undefined ? 'Target concentration' : 'Target pump rate';
+  const method = fluidLimit === undefined ? targetMethod
+    : targetConcentrationMgMl === undefined && rateTarget === undefined ? 'Fluid limit only' : `${targetMethod} · fluid limit`;
+  return { mode: 'dilution', alerts, drawCards, resultCard, stepByStep: { method, rows: stepRows } };
 }

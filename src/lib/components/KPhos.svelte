@@ -1,5 +1,8 @@
 <script lang="ts">
   import SegmentedToggle from './SegmentedToggle.svelte';
+  import KPhosTargetField from './KPhosTargetField.svelte';
+  import CRIWalkthrough from './CRIWalkthrough.svelte';
+  import { kphosPreparationIssue, kphosPumpRate, kphosSteps } from '../viewmodels/kphosWalkthrough';
   import {
     KPHOS_BASE_FLUIDS,
     KPHOS_K_MEQ_PER_ML,
@@ -16,6 +19,7 @@
     type KPhosPhosTargetBasis,
     type KPhosMode,
     type KPhosPlan,
+    type KPhosPlanInput,
   } from '../helpers/kphos';
   import { patient, type Patient } from '../stores/patient';
 
@@ -25,6 +29,9 @@
   $: p = $patient;
 
   let mode: KPhosMode = 'bag';
+  function selectDestination(cri: boolean) {
+    mode = cri ? 'cri' : 'bag';
+  }
   let kTargetBasis: KPhosKTargetBasis = 'added';
   let phosTargetBasis: KPhosPhosTargetBasis = 'total';
   let mainFluidId: KPhosBaseFluidId = 'norm-r';
@@ -109,8 +116,9 @@
   $: criDurationValue = numeric(criDurationHr);
   $: criRateValue = numeric(criRateMlHr);
 
+  let planInput: KPhosPlanInput;
   let plan: KPhosPlan;
-  $: plan = calculateKPhosPlan({
+  $: planInput = {
     mode,
     mainFluid,
     criDiluentFluid,
@@ -123,7 +131,9 @@
     kTargetMeqPerL: isPresent(kTargetMeqPerL) ? kTargetValue : null,
     criDurationHr: criDurationValue,
     criRateMlHr: isPresent(criRateMlHr) ? criRateValue : null,
-  });
+  };
+  $: plan = calculateKPhosPlan(planInput);
+  $: pumpDisplay = kphosPumpRate(plan);
 
   let hasAnyTarget = false;
   let kBasisLabel = 'Added';
@@ -143,6 +153,8 @@
       if (mode === 'cri' && isPresent(criRateMlHr) && !isPositive(criRateValue)) {
         next.push('CRI rate must be greater than 0 or blank.');
       }
+      const preparationIssue = kphosPreparationIssue(plan);
+      if (preparationIssue) next.push(preparationIssue);
     }
 
     if (isPresent(kTargetMeqPerL)) {
@@ -156,8 +168,10 @@
   let alerts: string[] = [];
   $: {
     const next: string[] = [];
-    if (plan.fluidsMeetPhosTarget && plan.hasPhosTarget) {
+    if (plan.fluidsMeetPhosTarget && plan.hasPhosTarget && plan.kPhosRawStockMl === 0) {
       next.push('The selected fluids already meet the phosphate target.');
+    } else if (mode === 'bag' && (plan.kPhosRawStockMl ?? 0) > 0 && plan.kPhosStockMl === 0) {
+      next.push('The KPhos draw rounds to 0 mL. The main bag receives no added phosphate.');
     }
     if (phosTargetValue != null && plan.selectedPhosDeliveryMmolKgHr != null) {
       const excessFraction = getKPhosExcessFraction(phosTargetValue, plan.selectedPhosDeliveryMmolKgHr);
@@ -172,8 +186,8 @@
     }
     if (mode === 'cri' && plan.criRequestedRateFeasible === false) {
       next.push(plan.criRateIssue === 'diluent-exceeds-phos-target'
-        ? `${criDiluentFluid.label} exceeds the phosphate target at that rate. Use a lower rate or phosphate-free diluent; stock-only rate is ${fmt(plan.criPumpRateMlHr, 3)} mL/hr.`
-        : `The entered CRI rate is too low. Use ${fmt(plan.criPumpRateMlHr, 3)} mL/hr or higher.`);
+        ? `${criDiluentFluid.label} exceeds the phosphate target at that rate. Use a lower rate or a phosphate-free diluent. The calculated rate for undiluted KPhos is ${pumpDisplay.value} mL/hr.`
+        : `The entered CRI rate is too low. The calculated rate for undiluted KPhos is ${pumpDisplay.value} mL/hr.`);
     }
     alerts = next;
   }
@@ -208,318 +222,229 @@
     : 0;
 </script>
 
-<section class="ui-tool-stack text-slate-200" aria-label="KPhos/KCl calculator">
-  <article class="ui-card min-w-0 overflow-hidden" data-testid="kphos-input-card">
-    <header class="kphos-input-header">
-      <div class="kphos-mode-picker">
-        <span class="ui-label kphos-mode-label">Mode:</span>
-        <div class="kphos-mode-control">
-          <SegmentedToggle label="Add KPhos to" first="Bag" second="CRI" secondSelected={mode === 'cri'} onToggle={cri => mode = cri ? 'cri' : 'bag'} />
-        </div>
-      </div>
-    </header>
-
-    <div class="kphos-form" data-testid="kphos-statements">
-      <section class="kphos-form-section kphos-target-section" aria-label="Medication targets">
-        <div class="kphos-field-grid kphos-target-fields">
-          <div class="kphos-target-column">
-            <div class="kphos-calculation-mode">
-              <span class="ui-label">Phosphate Calculation Mode</span>
-              <SegmentedToggle label="Phosphate Calculation Mode" first="Added to Bag" second="Total in Bag" secondSelected={phosTargetBasis === 'total'} testId="phos-target-basis" onToggle={total => phosTargetBasis = total ? 'total' : 'added'} />
+<section class="ui-tool-stack text-body" aria-label="KPhos/KCl calculator">
+  <article class="ui-card min-w-0" data-testid="kphos-input-card">
+    <div data-testid="kphos-statements">
+      <section class="kphos-form-section kphos-target-section ui-card-padding" aria-labelledby="kphos-targets-heading">
+        <header class="kphos-target-heading">
+          <h2 class="ui-section-title lg:sr-only" id="kphos-targets-heading">Electrolyte targets</h2>
+          <div class="kphos-destination">
+            <span class="ui-label">Add to</span>
+            <div class="kphos-mode-control lg:hidden">
+              <SegmentedToggle label="Add to" first="Bag" second="CRI" secondSelected={mode === 'cri'} onToggle={selectDestination} />
             </div>
-            <div class="ui-field kphos-field">
-              <div class="ui-field-heading"><label class="ui-label" for="kphos-phos-target">Phosphate target</label></div>
-              <div class="kphos-control-row">
-                <input id="kphos-phos-target" class="field-control kphos-inline-number" type="number" min="0" step="0.001" inputmode="decimal" placeholder="optional" aria-label="Phosphate target (mmol/kg/hr)" bind:value={phosTargetMmolKgHr} />
-                <span class="ui-unit kphos-field-unit">mmol/kg/hr</span>
-              </div>
+            <div class="hidden lg:block">
+              <SegmentedToggle label="Add to" first="Main bag" second="Separate CRI" secondSelected={mode === 'cri'} onToggle={selectDestination} />
             </div>
           </div>
-          <div class="kphos-target-column">
-            <div class="kphos-calculation-mode">
-              <span class="ui-label">Potassium Calculation Mode</span>
-              <SegmentedToggle label="Potassium Calculation Mode" first="Added to Bag" second="Total in Bag" secondSelected={kTargetBasis === 'total'} testId="k-target-basis" onToggle={total => kTargetBasis = total ? 'total' : 'added'} />
-            </div>
-            <div class="ui-field kphos-field">
-              <div class="ui-field-heading"><label class="ui-label" for="kphos-k-target">Potassium target</label></div>
-              <div class="kphos-control-row">
-                <input id="kphos-k-target" class="field-control kphos-inline-number" type="number" min="0" step="1" inputmode="decimal" placeholder="optional" aria-label={`${kBasisLabel} potassium target (mEq/L)`} bind:value={kTargetMeqPerL} />
-                <span class="ui-unit kphos-field-unit">mEq/L</span>
-              </div>
-            </div>
-          </div>
+        </header>
+        <div class="kphos-targets">
+          <KPhosTargetField electrolyte="phosphate" {mode} bind:basis={phosTargetBasis} bind:value={phosTargetMmolKgHr} />
+          <KPhosTargetField electrolyte="potassium" {mode} bind:basis={kTargetBasis} bind:value={kTargetMeqPerL} />
         </div>
       </section>
 
-      <section class="kphos-form-section" aria-label="Main fluid settings">
-        <div class="kphos-field-grid kphos-bag-fields" class:kphos-main-no-bag={mode === 'cri' && !plan.hasKTarget}>
-          <div class="ui-field kphos-field">
-            <div class="ui-field-heading"><label class="ui-label" for="kphos-main-fluid">Fluid Type</label></div>
-            <select id="kphos-main-fluid" class="field-select" aria-label="Fluid Type" bind:value={mainFluidId}>
-              {#each KPHOS_BASE_FLUIDS as fluid}<option value={fluid.id}>{fluid.label}</option>{/each}
-            </select>
-          </div>
-          {#if mode === 'bag' || plan.hasKTarget}
-            <div class="ui-field kphos-field">
-              <div class="ui-field-heading"><label class="ui-label" for="kphos-main-bag-volume">Bag volume</label></div>
-              <div class="kphos-control-row">
-                <input id="kphos-main-bag-volume" class="field-control kphos-inline-number" type="number" min="0" step="1" inputmode="decimal" aria-label="Bag volume (mL)" bind:value={mainBagVolumeMl} />
-                <span class="ui-unit kphos-field-unit">mL</span>
-              </div>
-            </div>
-          {/if}
-          <div class="ui-field kphos-field">
-            <div class="ui-field-heading"><label class="ui-label" for="kphos-main-fluid-rate">Fluid rate</label></div>
-            <div class="kphos-control-row">
-              <input id="kphos-main-fluid-rate" class="field-control kphos-inline-number" type="number" min="0" step="0.1" inputmode="decimal" aria-label="Fluid rate (mL/hr)" bind:value={mainFluidRateMlHr} />
-              <span class="ui-unit kphos-field-unit">mL/hr</span>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {#if mode === 'cri'}
-        <section class="kphos-form-section" aria-label="CRI preparation settings">
-          <div class="kphos-field-grid kphos-cri-setup-fields">
-            <div class="ui-field kphos-field">
-              <div class="ui-field-heading"><label class="ui-label" for="kphos-cri-duration">Duration</label></div>
-              <div class="kphos-control-row">
-                <input id="kphos-cri-duration" class="field-control kphos-inline-number" type="number" min="0" step="0.1" inputmode="decimal" aria-label="Duration (hr)" bind:value={criDurationHr} />
-                <span class="ui-unit kphos-field-unit">hr</span>
-              </div>
-            </div>
-            <div class="ui-field kphos-field">
-              <div class="ui-field-heading"><label class="ui-label" for="kphos-cri-rate">CRI rate</label></div>
-              <div class="kphos-control-row">
-                <input id="kphos-cri-rate" class="field-control kphos-inline-number" type="number" min="0" step="0.1" inputmode="decimal" placeholder="optional" aria-label="CRI rate (mL/hr)" bind:value={criRateMlHr} />
-                <span class="ui-unit kphos-field-unit">mL/hr</span>
-              </div>
-            </div>
-            <div class="ui-field kphos-field">
-              <div class="ui-field-heading"><label class="ui-label" for="kphos-cri-diluent">Diluent</label></div>
-              <select id="kphos-cri-diluent" class="field-select" aria-label="CRI diluent" bind:value={criDiluentFluidId}>
+      <div class="kphos-fluid-sections">
+        <section class="kphos-form-section ui-card-padding" aria-labelledby="kphos-main-fluid-heading">
+          <h2 class="ui-section-title" id="kphos-main-fluid-heading">Main fluid</h2>
+          <div class="kphos-fluid-fields" class:kphos-no-bag={mode === 'cri' && !plan.hasKTarget}>
+            <div class="ui-field">
+              <label class="ui-label" for="kphos-main-fluid">Fluid type</label>
+              <select id="kphos-main-fluid" class="field-select" aria-label="Fluid type" bind:value={mainFluidId}>
                 {#each KPHOS_BASE_FLUIDS as fluid}<option value={fluid.id}>{fluid.label}</option>{/each}
               </select>
             </div>
+            {#if mode === 'bag' || plan.hasKTarget}
+              <div class="ui-field">
+                <label class="ui-label" for="kphos-main-bag-volume">Bag volume</label>
+                <label class="ui-quantity">
+                  <input id="kphos-main-bag-volume" class="field-control" type="number" min="0" step="1" inputmode="decimal" aria-label="Bag volume (mL)" bind:value={mainBagVolumeMl} />
+                  <span class="ui-unit" aria-hidden="true">mL</span>
+                </label>
+              </div>
+            {/if}
+            <div class="ui-field">
+              <label class="ui-label" for="kphos-main-fluid-rate">Fluid rate</label>
+              <label class="ui-quantity">
+                <input id="kphos-main-fluid-rate" class="field-control" type="number" min="0" step="0.1" inputmode="decimal" aria-label="Fluid rate (mL/hr)" bind:value={mainFluidRateMlHr} />
+                <span class="ui-unit" aria-hidden="true">mL/hr</span>
+              </label>
+            </div>
           </div>
         </section>
-      {/if}
+
+        {#if mode === 'cri'}
+          <section class="kphos-form-section ui-card-padding" aria-labelledby="kphos-cri-heading">
+            <h2 class="ui-section-title" id="kphos-cri-heading">CRI preparation</h2>
+            <div class="kphos-fluid-fields">
+              <div class="ui-field">
+                <label class="ui-label" for="kphos-cri-diluent">Diluent</label>
+                <select id="kphos-cri-diluent" class="field-select" aria-label="CRI diluent" bind:value={criDiluentFluidId}>
+                  {#each KPHOS_BASE_FLUIDS as fluid}<option value={fluid.id}>{fluid.label}</option>{/each}
+                </select>
+              </div>
+              <div class="ui-field">
+                <label class="ui-label" for="kphos-cri-duration">Duration</label>
+                <label class="ui-quantity">
+                  <input id="kphos-cri-duration" class="field-control" type="number" min="0" step="0.1" inputmode="decimal" aria-label="Duration (hr)" bind:value={criDurationHr} />
+                  <span class="ui-unit" aria-hidden="true">hr</span>
+                </label>
+              </div>
+              <div class="ui-field">
+                <label class="ui-label" for="kphos-cri-rate">CRI rate</label>
+                <label class="ui-quantity">
+                  <input id="kphos-cri-rate" class="field-control" type="number" min="0" step="0.1" inputmode="decimal" placeholder="optional" aria-label="CRI rate (mL/hr)" bind:value={criRateMlHr} />
+                  <span class="ui-unit" aria-hidden="true">mL/hr</span>
+                </label>
+              </div>
+            </div>
+          </section>
+        {/if}
+      </div>
     </div>
   </article>
 
   {#if hasAnyTarget}
-    <article class="ui-card min-w-0 overflow-hidden" data-testid="kphos-results">
-    {#if issues.length}
-      <div class="ui-alert m-3 border-amber-300/30 bg-amber-950/40 text-amber-100">
-        <span class="font-black">Needed:</span> {issues.join(' ')}
-      </div>
-    {:else}
-      <section class="ui-card-padding" aria-label="Preparation and delivery">
-        {#if mode === 'bag'}
-          <p class="ui-instruction">
-            <span>In the {fmtCompact(bagVolumeValue)} mL {mainFluid.label} bag,</span>
-            {#if plan.hasPhosTarget && plan.hasKTarget}
-              <span>add</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="kphos-stock-volume">{fmtStock(plan.kPhosStockMl)}&nbsp;mL KPhos</strong>
-              <span>and</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="kcl-stock-volume">{fmtStock(plan.kClStockMl)}&nbsp;mL KCl</strong><span>.</span>
-            {:else if plan.hasPhosTarget}
-              <span>add</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="kphos-stock-volume">{fmtStock(plan.kPhosStockMl)}&nbsp;mL KPhos</strong><span>.</span>
-            {:else}
-              <span>add</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="kcl-stock-volume">{fmtStock(plan.kClStockMl)}&nbsp;mL KCl</strong><span>.</span>
-            {/if}
-          </p>
-        {:else}
-          {#if plan.hasPhosTarget}
-            <div class="kphos-cri-instructions">
-            <p class="ui-instruction">
-              <span>Mix</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="kphos-stock-volume">{fmtStock(plan.kPhosStockMl)}&nbsp;mL KPhos</strong>
-              <span class="kphos-diluent-line"><span>+</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="cri-diluent-volume"><span class="kphos-diluent-amount">{fmtStock(plan.criDiluentVolumeMl)}&nbsp;mL</span> <span class="kphos-diluent-name">{criDiluentFluid.label}</span></strong><span>.</span></span>
-            </p>
-            <p class="ui-instruction">
-              <span>Run at</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="cri-pump-rate">{fmt(plan.criPumpRateMlHr, 3)}&nbsp;mL/hr</strong>
-              <span>for {fmtCompact(plan.criActualRuntimeHr)} hr.</span>
-            </p>
-            </div>
-          {/if}
-
-          {#if plan.hasKTarget}
-            <p class={`${plan.hasPhosTarget ? 'mt-2 border-t ui-rule pt-2' : ''} ui-instruction`}>
-              <span>In the separate {fmtCompact(bagVolumeValue)} mL {mainFluid.label} bag, add</span>
-              <strong class="kphos-instruction-value ui-statement-value" data-testid="kcl-stock-volume">{fmtStock(plan.kClStockMl)}&nbsp;mL KCl</strong><span>.</span>
-            </p>
-          {:else}
-            <span class="sr-only" data-testid="kcl-stock-volume">No KCl requested</span>
-          {/if}
-        {/if}
-
-        <div class="mt-3 border-t ui-rule pt-2.5">
+    <div class="ui-tool-stack" data-testid="kphos-results">
+      {#if issues.length}
+        <div class="ui-alert ui-alert-warning"><strong>Needed:</strong> {issues.join(' ')}</div>
+      {:else}
+        <section class="ui-tool-stack" aria-label="Preparation and delivery">
           {#if alerts.length}
-            <div class="ui-alert mb-2 border-amber-300/30 bg-amber-950/40 text-amber-100">
-              {alerts.join(' ')}
-            </div>
+            <div class="ui-alert ui-alert-warning">{alerts.join(' ')}</div>
           {/if}
-
-          <div class="kphos-source-summary text-sm text-slate-300" data-testid="kphos-source-summary">
-            <section class="kphos-delivery-summary ui-instruction" aria-label="Total delivery from all sources" data-testid="kphos-delivery-summary">
-              <h4 class="ui-section-title">Total delivery · all sources</h4>
-              {#if plan.totalKDeliveryMeqKgHr != null && plan.totalPhosDeliveryMmolKgHr != null}
-                <dl class="kphos-delivery-values">
-                  <div>
-                    <dt class="ui-label">Phosphate</dt>
-                    <dd data-testid="total-phos-delivery"><strong class="ui-result-value">{fmtDose(plan.totalPhosDeliveryMmolKgHr)}</strong> <span class="ui-unit">mmol/kg/hr</span></dd>
-                  </div>
-                  <div>
-                    <dt class="ui-label">Potassium</dt>
-                    <dd data-testid="total-k-delivery"><strong class="ui-result-value">{fmtDose(plan.totalKDeliveryMeqKgHr)}</strong> <span class="ui-unit">mEq/kg/hr</span></dd>
-                  </div>
-                </dl>
-              {:else}
-                <p class="mt-2 ui-meta">
-                  Enter patient weight and fluid rate to see delivery.
-                  <span class="sr-only" data-testid="total-phos-delivery">—</span>
-                  <span class="sr-only" data-testid="total-k-delivery">—</span>
-                </p>
-              {/if}
-            </section>
-            {#if mode === 'bag'}
-              <section class="kphos-mixture-group" aria-label="Fluid bag composition">
-                <div
-                  class:kphos-flow-four={plan.hasPhosTarget && plan.hasKTarget}
-                  class:kphos-flow-three={plan.hasPhosTarget !== plan.hasKTarget}
-                  class="kphos-mixture-flow"
-                >
-                  <article class="ui-inset kphos-mixture-card" data-testid="starting-fluid-component">
-                    <span class="ui-label kphos-component-kind">Starting bag</span>
-                    <strong>{fmtCompact(bagVolumeValue)} mL {mainFluid.label}</strong>
-                    <dl class="kphos-component-values">
-                      <div><dt>K</dt><dd>{fmtConcentration(mainFluid.nativeKMeqPerL)} mEq/L</dd></div>
-                      <div><dt>Phos</dt><dd>{fmtConcentration(mainFluid.nativePhosMmolPerL)} mmol/L</dd></div>
+          <div class="ui-tool-stack" data-testid="kphos-source-summary">
+            <div class="ui-card kphos-plan">
+              <section class="ui-card-padding" aria-labelledby="kphos-preparation">
+                <h2 class="ui-section-title" id="kphos-preparation">Preparation</h2>
+                {#if mode === 'cri' && plan.hasPhosTarget}
+                  <div class="kphos-recipe">
+                    <h3 class="ui-label">Mix the KPhos CRI</h3>
+                    <dl class="kphos-prep-values">
+                      <div><dt>Potassium phosphate (KPhos)</dt><dd class="ui-row-value" data-testid="kphos-stock-volume">{fmtStock(plan.kPhosStockMl)} <span class="ui-unit">mL</span></dd></div>
+                      <div><dt>Diluent · {criDiluentFluid.label}</dt><dd class="ui-row-value" data-testid="cri-diluent-volume">{fmtStock(plan.criDiluentVolumeMl)} <span class="ui-unit">mL</span></dd></div>
+                      <div><dt>{pumpDisplay.label}</dt><dd><strong class="ui-row-value" data-testid="cri-pump-rate">{pumpDisplay.value} <span class="ui-unit">mL/hr</span></strong> for {fmtCompact(plan.criActualRuntimeHr)} hr</dd></div>
                     </dl>
-                  </article>
-
-                  {#if plan.hasPhosTarget}
-                    <article class="ui-inset kphos-mixture-card" data-operator="+" data-testid="kphos-component">
-                      <span class="ui-label kphos-component-kind">KPhos additive</span>
-                      <strong>{fmtStock(plan.kPhosStockMl)} mL KPhos</strong>
-                      <dl class="kphos-component-values">
-                        <div><dt>K</dt><dd>{fmtConcentrationContribution(kPhosAddedKMeqPerL)} mEq/L</dd></div>
-                        <div><dt>Phos</dt><dd>{fmtConcentrationContribution(kPhosAddedPhosMmolPerL)} mmol/L</dd></div>
-                      </dl>
-                    </article>
-                  {/if}
-
-                  {#if plan.hasKTarget}
-                    <article class="ui-inset kphos-mixture-card" data-operator="+" data-testid="kcl-component">
-                      <span class="ui-label kphos-component-kind">KCl additive</span>
-                      <strong>{fmtStock(plan.kClStockMl)} mL KCl</strong>
-                      <dl class="kphos-component-values">
-                        <div><dt>K</dt><dd>{fmtConcentrationContribution(plan.kClAddedMeqPerL ?? 0)} mEq/L</dd></div>
-                        <div><dt>Phos</dt><dd>0 mmol/L</dd></div>
-                      </dl>
-                    </article>
-                  {/if}
-
-                  <article class="ui-inset kphos-mixture-card kphos-mixture-total" data-operator="=" data-testid="final-bag-component">
-                    <span class="ui-label kphos-component-kind">Final bag</span>
-                    <strong>Combined</strong>
-                    <dl class="kphos-component-values">
-                      <div><dt>K</dt><dd data-testid="final-main-bag-k">{fmtConcentration(plan.finalMainBagKMeqPerL)} mEq/L</dd></div>
-                      <div><dt>Phos</dt><dd>{fmtConcentration(plan.finalMainBagPhosMmolPerL)} mmol/L</dd></div>
-                    </dl>
-                  </article>
-                </div>
-              </section>
-            {:else}
-              <div class="kphos-cri-groups">
-                <section class="kphos-mixture-group" aria-label={plan.hasKTarget ? 'Main fluid bag composition' : 'Main fluid source'}>
-                    <h4 class="ui-section-title">{plan.hasKTarget ? 'Main fluid bag' : 'Main fluid source'}</h4>
-                    <div class:kphos-flow-three={plan.hasKTarget} class="kphos-mixture-flow">
-                      <article class="ui-inset kphos-mixture-card" data-testid="starting-fluid-component">
-                        {#if plan.hasKTarget}
-                          <span class="ui-label kphos-component-kind">Starting bag</span>
-                          <strong>{fmtCompact(bagVolumeValue)} mL {mainFluid.label}</strong>
-                          <dl class="kphos-component-values">
-                            <div><dt>K</dt><dd>{fmtConcentration(mainFluid.nativeKMeqPerL)} mEq/L</dd></div>
-                            <div><dt>Phos</dt><dd>{fmtConcentration(mainFluid.nativePhosMmolPerL)} mmol/L</dd></div>
-                          </dl>
-                        {:else}
-                          <span class="ui-label kphos-component-kind">Running fluid</span>
-                          <strong>{mainFluid.label} at {fmtCompact(mainRateValue)} mL/hr</strong>
-                          <dl class="kphos-component-values">
-                            <div><dt>K</dt><dd>{fmtDose(plan.mainNativeKDeliveryMeqKgHr)} mEq/kg/hr</dd></div>
-                            <div><dt>Phos</dt><dd>{fmtDose(plan.mainNativePhosDeliveryMmolKgHr)} mmol/kg/hr</dd></div>
-                          </dl>
-                        {/if}
-                      </article>
-                      {#if plan.hasKTarget}
-                        <article class="ui-inset kphos-mixture-card" data-operator="+" data-testid="kcl-component">
-                          <span class="ui-label kphos-component-kind">KCl additive</span>
-                          <strong>{fmtStock(plan.kClStockMl)} mL KCl</strong>
-                          <dl class="kphos-component-values">
-                            <div><dt>K</dt><dd>{fmtConcentrationContribution(plan.kClAddedMeqPerL ?? 0)} mEq/L</dd></div>
-                            <div><dt>Phos</dt><dd>0 mmol/L</dd></div>
-                          </dl>
-                        </article>
-                        <article class="ui-inset kphos-mixture-card kphos-mixture-total" data-operator="=" data-testid="final-bag-component">
-                          <span class="ui-label kphos-component-kind">Final main bag</span>
-                          <strong>Combined</strong>
-                          <dl class="kphos-component-values">
-                            <div><dt>K</dt><dd data-testid="final-main-bag-k">{fmtConcentration(plan.finalMainBagKMeqPerL)} mEq/L</dd></div>
-                            <div><dt>Phos</dt><dd>{fmtConcentration(plan.finalMainBagPhosMmolPerL)} mmol/L</dd></div>
-                          </dl>
-                        </article>
-                      {/if}
-                    </div>
-                  </section>
-
-                {#if plan.hasPhosTarget}
-                  <section class="kphos-mixture-group" aria-label="KPhos CRI composition">
-                    <h4 class="ui-section-title">KPhos CRI</h4>
-                    <div class="kphos-mixture-flow kphos-flow-three">
-                      <article class="ui-inset kphos-mixture-card" data-testid="kphos-component">
-                        <span class="ui-label kphos-component-kind">Stock</span>
-                        <strong>{fmtStock(plan.kPhosStockMl)} mL KPhos</strong>
-                        <dl class="kphos-component-values">
-                          <div><dt>K</dt><dd>{fmt(kPhosAddedKMeq, 1)} mEq</dd></div>
-                          <div><dt>Phos</dt><dd>{fmt(kPhosAddedPhosMmol, 1)} mmol</dd></div>
-                        </dl>
-                      </article>
-                      <article class="ui-inset kphos-mixture-card" data-operator="+" data-testid="cri-diluent-component">
-                        <span class="ui-label kphos-component-kind">Diluent</span>
-                        <strong>{fmtStock(plan.criDiluentVolumeMl)} mL {criDiluentFluid.label}</strong>
-                        <dl class="kphos-component-values">
-                          <div><dt>K</dt><dd>{fmtContribution(criDiluentKMeq, 2)} mEq</dd></div>
-                          <div><dt>Phos</dt><dd>{fmtContribution(criDiluentPhosMmol, 2)} mmol</dd></div>
-                        </dl>
-                      </article>
-                      <article class="ui-inset kphos-mixture-card kphos-mixture-total" data-operator="=" data-testid="final-cri-component">
-                        <span class="ui-label kphos-component-kind">Prepared CRI</span>
-                        <strong>{fmtStock(plan.criTotalVolumeMl)} mL total</strong>
-                        <dl class="kphos-component-values">
-                          <div><dt>K</dt><dd>{fmt(finalCriKMeq, 2)} mEq</dd></div>
-                          <div><dt>Phos</dt><dd>{fmt(finalCriPhosMmol, 2)} mmol</dd></div>
-                        </dl>
-                        <div class="kphos-component-concentration">
-                          {fmtConcentration(finalCriKMeqPerMl)} mEq/mL K · {fmtConcentration(finalCriPhosMmolPerMl)} mmol/mL Phos
-                        </div>
-                      </article>
-                    </div>
-                  </section>
+                  </div>
                 {/if}
-              </div>
-            {/if}
+                {#if mode === 'bag' || plan.hasKTarget}
+                  <div class="kphos-recipe">
+                    <h3 class="ui-label">Add to {mode === 'cri' ? 'the separate' : 'the'} {fmtCompact(bagVolumeValue)} mL {mainFluid.label} bag</h3>
+                    <dl class="kphos-prep-values">
+                      {#if mode === 'bag' && plan.hasPhosTarget}
+                        <div><dt>Potassium phosphate (KPhos)</dt><dd class="ui-row-value" data-testid="kphos-stock-volume">{fmtStock(plan.kPhosStockMl)} <span class="ui-unit">mL</span></dd></div>
+                      {/if}
+                      {#if plan.hasKTarget}
+                        <div><dt>Potassium chloride (KCl)</dt><dd class="ui-row-value" data-testid="kcl-stock-volume">{fmtStock(plan.kClStockMl)} <span class="ui-unit">mL</span></dd></div>
+                      {/if}
+                    </dl>
+                  </div>
+                {:else}
+                  <span class="sr-only" data-testid="kcl-stock-volume">No KCl requested</span>
+                {/if}
+              </section>
+              <section class="ui-card-padding kphos-delivery-summary" aria-label="Total delivery from all sources" data-testid="kphos-delivery-summary">
+                <h2 class="ui-section-title">Total delivery from all sources</h2>
+                {#if plan.totalKDeliveryMeqKgHr != null && plan.totalPhosDeliveryMmolKgHr != null}
+                  <dl class="kphos-delivery-values">
+                    <div>
+                      <dt class="ui-label">Phosphate</dt>
+                      <dd data-testid="total-phos-delivery"><strong class="ui-result-value">{fmtDose(plan.totalPhosDeliveryMmolKgHr)}</strong> <span class="ui-unit">mmol/kg/hr</span></dd>
+                    </div>
+                    <div>
+                      <dt class="ui-label">Potassium</dt>
+                      <dd data-testid="total-k-delivery"><strong class="ui-result-value">{fmtDose(plan.totalKDeliveryMeqKgHr)}</strong> <span class="ui-unit">mEq/kg/hr</span></dd>
+                    </div>
+                  </dl>
+                {:else}
+                  <p class="mt-2 ui-meta">
+                    Enter patient weight and fluid rate to see delivery.
+                    <span class="sr-only" data-testid="total-phos-delivery">—</span>
+                    <span class="sr-only" data-testid="total-k-delivery">—</span>
+                  </p>
+                {/if}
+              </section>
+            </div>
+            <div class="ui-card ui-card-padding composition" class:two-tables={mode === 'cri' && plan.hasPhosTarget}>
+              <table aria-label={mode === 'bag' ? 'Fluid bag composition' : plan.hasKTarget ? 'Main fluid bag composition' : 'Main fluid source'}>
+                <caption class="ui-section-title">{mode === 'cri' && !plan.hasKTarget ? 'Main fluid delivery' : 'Main bag composition'}</caption>
+                <thead>
+                  <tr><th scope="col">Source</th><th scope="col">Potassium</th><th scope="col">Phosphate</th></tr>
+                </thead>
+                <tbody>
+                  {#if mode === 'cri' && !plan.hasKTarget}
+                    <tr data-testid="starting-fluid-component">
+                      <th scope="row">Running fluid <span class="source-detail">{mainFluid.label} at {fmtCompact(mainRateValue)} mL/hr</span></th>
+                      <td>{fmtDose(plan.mainNativeKDeliveryMeqKgHr)} <span class="ui-unit">mEq/kg/hr</span></td>
+                      <td>{fmtDose(plan.mainNativePhosDeliveryMmolKgHr)} <span class="ui-unit">mmol/kg/hr</span></td>
+                    </tr>
+                  {:else}
+                    <tr data-testid="starting-fluid-component">
+                      <th scope="row">Starting bag <span class="source-detail">{fmtCompact(bagVolumeValue)} mL {mainFluid.label}</span></th>
+                      <td>{fmtConcentration(mainFluid.nativeKMeqPerL)} <span class="ui-unit">mEq/L</span></td>
+                      <td>{fmtConcentration(mainFluid.nativePhosMmolPerL)} <span class="ui-unit">mmol/L</span></td>
+                    </tr>
+                    {#if mode === 'bag' && plan.hasPhosTarget}
+                      <tr data-testid="kphos-component">
+                        <th scope="row">KPhos additive <span class="source-detail">{fmtStock(plan.kPhosStockMl)} mL</span></th>
+                        <td>{fmtConcentrationContribution(kPhosAddedKMeqPerL)} <span class="ui-unit">mEq/L</span></td>
+                        <td>{fmtConcentrationContribution(kPhosAddedPhosMmolPerL)} <span class="ui-unit">mmol/L</span></td>
+                      </tr>
+                    {/if}
+                    {#if plan.hasKTarget}
+                      <tr data-testid="kcl-component">
+                        <th scope="row">KCl additive <span class="source-detail">{fmtStock(plan.kClStockMl)} mL</span></th>
+                        <td>{fmtConcentrationContribution(plan.kClAddedMeqPerL ?? 0)} <span class="ui-unit">mEq/L</span></td>
+                        <td>0 <span class="ui-unit">mmol/L</span></td>
+                      </tr>
+                    {/if}
+                    <tr class="composition-total" data-testid="final-bag-component">
+                      <th scope="row">{mode === 'bag' ? 'Final bag' : 'Final main bag'}</th>
+                      <td data-testid="final-main-bag-k">{fmtConcentration(plan.finalMainBagKMeqPerL)} <span class="ui-unit">mEq/L</span></td>
+                      <td>{fmtConcentration(plan.finalMainBagPhosMmolPerL)} <span class="ui-unit">mmol/L</span></td>
+                    </tr>
+                  {/if}
+                </tbody>
+              </table>
 
+              {#if mode === 'cri' && plan.hasPhosTarget}
+                <table aria-label="KPhos CRI composition">
+                  <caption class="ui-section-title">KPhos CRI composition</caption>
+                  <thead>
+                    <tr><th scope="col">Source</th><th scope="col">Potassium</th><th scope="col">Phosphate</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr data-testid="kphos-component">
+                      <th scope="row">KPhos stock drug <span class="source-detail">{fmtStock(plan.kPhosStockMl)} mL</span></th>
+                      <td>{fmt(kPhosAddedKMeq, 1)} <span class="ui-unit">mEq</span></td>
+                      <td>{fmt(kPhosAddedPhosMmol, 1)} <span class="ui-unit">mmol</span></td>
+                    </tr>
+                    <tr data-testid="cri-diluent-component">
+                      <th scope="row">Diluent <span class="source-detail">{fmtStock(plan.criDiluentVolumeMl)} mL {criDiluentFluid.label}</span></th>
+                      <td>{fmtContribution(criDiluentKMeq, 2)} <span class="ui-unit">mEq</span></td>
+                      <td>{fmtContribution(criDiluentPhosMmol, 2)} <span class="ui-unit">mmol</span></td>
+                    </tr>
+                  </tbody>
+                  <tbody data-testid="final-cri-component">
+                    <tr class="composition-total">
+                      <th scope="row">Prepared CRI <span class="source-detail">{fmtStock(plan.criTotalVolumeMl)} mL total</span></th>
+                      <td>{fmt(finalCriKMeq, 2)} <span class="ui-unit">mEq</span></td>
+                      <td>{fmt(finalCriPhosMmol, 2)} <span class="ui-unit">mmol</span></td>
+                    </tr>
+                    <tr>
+                      <th scope="row">Final concentration</th>
+                      <td>{fmtConcentration(finalCriKMeqPerMl)} <span class="ui-unit">mEq/mL</span></td>
+                      <td>{fmtConcentration(finalCriPhosMmolPerMl)} <span class="ui-unit">mmol/mL</span></td>
+                    </tr>
+                  </tbody>
+                </table>
+              {/if}
+            </div>
           </div>
-        </div>
-      </section>
-    {/if}
-    </article>
+        </section>
+        <CRIWalkthrough method={mode === 'bag' ? 'Main fluid bag' : plan.hasPhosTarget ? 'Separate KPhos CRI' : 'KCl in the main bag'} rows={kphosSteps(planInput, plan)} />
+      {/if}
+    </div>
   {/if}
 
   <div class="sr-only" aria-live="polite" aria-atomic="true">
@@ -532,322 +457,167 @@
 </section>
 
 <style>
-  .kphos-input-header {
-    position: relative;
-    display: flex;
-    min-height: 3.75rem;
-    align-items: center;
-    justify-content: center;
-    gap: 1rem;
-    border-bottom: 1px solid var(--ui-divider);
-    padding: 0.625rem 0.75rem;
-  }
-
-  .kphos-mode-picker { display: grid; justify-items: center; gap: 6px; }
-  .kphos-mode-label { font-size: 12px; font-weight: 900; }
-  .kphos-mode-control { width: 176px; }
-  .kphos-target-column { display: grid; min-width: 0; gap: 12px; }
-  .kphos-calculation-mode { display: grid; min-width: 0; gap: 6px; text-align: center; }
-  .kphos-form {
-    display: grid;
-  }
-
-  .kphos-form-section {
+  .kphos-form-section,
+  .kphos-targets,
+  .kphos-fluid-fields {
     display: grid;
     min-width: 0;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 1rem;
-    padding: 10px;
+    gap: var(--ui-group-gap);
   }
 
-  .kphos-form-section + .kphos-form-section {
+  .kphos-target-heading,
+  .kphos-destination {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+
+  .kphos-target-heading { justify-content: space-between; }
+  .kphos-mode-control { width: 8rem; }
+  .kphos-fluid-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+  .kphos-fluid-sections {
+    display: grid;
     border-top: 1px solid var(--ui-divider);
   }
 
-  .kphos-field-grid {
-    display: grid;
-    align-items: end;
-    min-width: 0;
-    gap: 16px;
+  .kphos-fluid-sections > section + section {
+    border-top: 1px solid var(--ui-divider);
   }
 
-  .kphos-target-fields, .kphos-main-no-bag { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .kphos-bag-fields, .kphos-cri-setup-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .kphos-bag-fields.kphos-main-no-bag { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-
-  @media (min-width: 1024px) {
-    .kphos-field-grid { width: 100%; max-width: 38rem; margin-inline: auto; }
-    .kphos-target-fields { column-gap: 2rem; }
-    .kphos-calculation-mode { width: 100%; }
-    .kphos-inline-number { max-width: 12rem; }
-    .kphos-bag-fields.kphos-main-no-bag { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  }
-
-  .kphos-cri-instructions {
-    display: grid;
-    gap: 0.25rem 1.5rem;
+  @media (max-width: 639px) {
+    .kphos-mode-control { width: 6.5rem; }
+    .kphos-fluid-fields:not(.kphos-no-bag) > :first-child { grid-column: 1 / -1; }
   }
 
   @media (min-width: 640px) {
-    .kphos-form-section { padding: 12px; }
-    .kphos-mode-picker {
-      position: relative;
-    }
-
-    .kphos-delivery-values > div {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0.25rem 0.5rem;
-    }
-
-    .kphos-delivery-values > div > dd {
-      margin-top: 0;
+    .kphos-fluid-fields:not(.kphos-no-bag) {
+      grid-template-columns: minmax(0, 1.3fr) repeat(2, minmax(0, 1fr));
     }
   }
 
-  .kphos-control-row {
-    display: flex;
-    min-width: 0;
-    align-items: center;
-    gap: 0.5rem;
+  @media (min-width: 960px) {
+    .kphos-targets {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: calc(2 * var(--ui-card-padding) + 1px);
+    }
+
+    .kphos-fluid-sections { grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; }
+    .kphos-fluid-sections > section + section {
+      border-top: 0;
+      border-inline-start: 1px solid var(--ui-divider);
+    }
   }
 
-  .kphos-field-unit {
-    flex: 0 0 auto;
-    white-space: nowrap;
-  }
-
-  .kphos-inline-number {
-    flex: 1 1 auto;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .kphos-mixture-group {
-    padding: 0;
-  }
-
-  .kphos-delivery-summary {
-    margin-bottom: 12px;
-    padding-bottom: 12px;
-    border-bottom: 1px solid var(--ui-result-divider);
-  }
-
-  .kphos-delivery-values {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.75rem;
-    margin-top: 0.5rem;
-  }
-
-  .kphos-delivery-values dd {
-    margin-top: 0.25rem;
-  }
-
-  .kphos-mixture-group + .kphos-mixture-group {
-    border-top: 1px solid var(--ui-divider);
-    margin-top: 0.75rem;
-    padding-top: 0.75rem;
-  }
-
-  .kphos-mixture-group h4 {
-    margin-bottom: 0.5rem;
-  }
-
-  .kphos-mixture-flow {
-    display: grid;
-    gap: 1.8rem;
-  }
-
-  .kphos-flow-three {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
-  .kphos-flow-four {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-
-  .kphos-mixture-card {
-    position: relative;
-    min-width: 0;
-    padding: 0.6rem;
-  }
-
-  .kphos-mixture-card[data-operator]::before {
-    position: absolute;
-    top: 50%;
-    left: -1.34rem;
-    display: grid;
-    width: 0.875rem;
-    height: 0.875rem;
-    place-items: center;
-    color: var(--ui-text-400);
-    content: attr(data-operator);
-    font-size: 1rem;
-    font-weight: 900;
-    line-height: 1;
-    transform: translateY(-50%);
-  }
-
-  .kphos-mixture-total {
-    border-color: var(--ui-accent-border);
-    background: var(--ui-accent-surface);
-  }
-
-  .kphos-mixture-total .kphos-component-kind,
-  .kphos-mixture-total .kphos-component-values dt {
-    color: var(--ui-text-300);
-  }
-
-  .kphos-component-kind {
-    display: block;
-    line-height: 1.2;
-  }
-
-  .kphos-mixture-card > strong {
-    display: block;
-    overflow-wrap: anywhere;
-    margin-top: 0.15rem;
-    color: var(--ui-text-100);
-    font-size: 0.875rem;
-    font-weight: 700;
-    line-height: 1.4;
-  }
-
-  .kphos-component-values {
+  .kphos-plan {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-    margin-top: 0.55rem;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .kphos-component-values > div {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4px;
-    min-width: 0;
-    border-top: 1px solid var(--ui-divider);
-    padding-top: 0.35rem;
-  }
-
-  .kphos-component-values dt {
-    color: var(--ui-text-400);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.2;
-  }
-
-  .kphos-component-values dd {
-    overflow-wrap: anywhere;
-    margin-top: 0.08rem;
-    color: var(--ui-text-100);
-    font-size: 0.8125rem;
-    font-weight: 600;
-    line-height: 1.4;
-  }
-
-  .kphos-component-concentration {
-    border-top: 1px solid var(--ui-divider);
-    margin-top: 0.55rem;
-    padding-top: 0.35rem;
-    color: var(--ui-text-300);
-    font-size: 0.75rem;
-    font-weight: 600;
-    line-height: 1.3;
-    font-variant-numeric: tabular-nums;
-  }
-
-
-  @media (max-width: 639px) {
-    .kphos-input-header {
-      flex-direction: column;
-      align-items: center;
-      padding: 10px;
-    }
-
-
-    .kphos-mode-control {
-      width: 9.5rem;
-    }
-
-    .kphos-form-section {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 0.65rem;
-      padding: 10px;
-    }
-
-    .kphos-bag-fields,
-    .kphos-cri-setup-fields {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .kphos-field-grid {
-      gap: 1rem;
-      align-items: start;
-    }
-
-    .kphos-target-fields { grid-template-columns: minmax(0, 1fr); }
-
-    .kphos-bag-fields:not(.kphos-main-no-bag) > .kphos-field:first-child {
-      grid-column: 1 / -1;
-    }
-
-    .kphos-cri-setup-fields > .kphos-field:last-child {
-      grid-column: 1 / -1;
-    }
-
-    .kphos-control-row {
-      display: grid;
-      align-items: start;
-      gap: 0.25rem;
-    }
-
-    .kphos-field-unit {
-      min-height: 0.9rem;
-      color: var(--ui-text-400);
-      font-size: 0.75rem;
-    }
-  }
-
-  @media (max-width: 767px) {
-    .kphos-source-summary > .kphos-mixture-group, .kphos-cri-groups { display: none; }
-    .kphos-delivery-summary { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
-    .kphos-diluent-line { display: flex; align-items: baseline; gap: 6px; margin-top: 4px; }
-    .kphos-diluent-line strong { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
-    .kphos-diluent-amount { white-space: nowrap; }
-    .kphos-diluent-name { font-size: 14px; font-weight: 500; }
-    .kphos-flow-three,
-    .kphos-flow-four {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
-    .kphos-mixture-card[data-operator]::before {
-      top: -1.38rem;
-      left: 50%;
-      transform: translateX(-50%);
-    }
   }
 
   @media (min-width: 1024px) {
-    .kphos-cri-instructions {
-      grid-template-columns: 1.25fr 1fr;
+    .kphos-target-section {
+      grid-template-columns: minmax(12.5rem, 0.7fr) minmax(0, 2fr);
+      align-items: end;
     }
-
-    .kphos-cri-groups {
+    .kphos-target-heading {
+      display: block;
+      padding-inline-end: var(--ui-card-padding);
+      border-inline-end: 1px solid var(--ui-divider);
+    }
+    .kphos-destination {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(24rem, 1fr));
-      column-gap: 0.75rem;
+      gap: var(--ui-field-gap);
     }
+    .kphos-destination > .ui-label { padding-inline-start: var(--spacing); }
+    .kphos-targets { gap: var(--ui-group-gap); }
+  }
 
-    .kphos-cri-groups > .kphos-mixture-group + .kphos-mixture-group {
-      border-top: 0;
-      border-left: 1px solid var(--ui-divider);
-      margin-top: 0;
-      padding-top: 0;
-      padding-left: 0.75rem;
+  .kphos-recipe { margin-top: 8px; }
+  .kphos-recipe + .kphos-recipe {
+    padding-top: 8px;
+    border-top: 1px solid var(--ui-divider);
+  }
+
+  .kphos-prep-values, .kphos-delivery-values {
+    display: grid;
+    gap: 4px;
+    margin-top: 4px;
+    color: var(--ui-text-300);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kphos-prep-values > div, .kphos-delivery-values > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
+  }
+
+  .kphos-plan dd { text-align: end; }
+  .kphos-prep-values .ui-row-value { font-size: 1.0625rem; }
+  .kphos-delivery-values { gap: 8px; margin-top: 8px; }
+  .kphos-delivery-summary { border-top: 1px solid var(--ui-divider); }
+
+  .composition {
+    display: grid;
+    align-items: start;
+    gap: var(--ui-group-gap);
+  }
+
+  .composition table {
+    width: 100%;
+    table-layout: fixed;
+    border-collapse: collapse;
+    color: var(--ui-text-200);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .composition caption { padding-bottom: 6px; text-align: start; }
+  .composition :is(th, td) { padding: 5px 8px; text-align: end; }
+  .composition th:first-child { width: 42%; text-align: start; }
+  .composition thead { background: var(--ui-surface-3); }
+  .composition thead th { font-size: 0.8125rem; font-weight: 600; }
+  .composition tbody tr { border-top: 1px solid var(--ui-divider); }
+  .composition tbody th { font-weight: 600; }
+  .composition .ui-unit { white-space: nowrap; }
+
+  .source-detail { display: block; color: var(--ui-text-300); font-weight: 400; }
+  .composition-total { background: var(--ui-surface-3); color: var(--ui-text-100); font-weight: 700; }
+  .composition-total th { font-weight: 700; }
+
+  @media (max-width: 639px) {
+    .composition :is(th, td) { padding-inline: 6px; }
+    .composition th:first-child { width: 40%; }
+  }
+
+  @media (min-width: 960px) {
+    .composition.two-tables { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: calc(2 * var(--ui-card-padding)); }
+    .source-detail { display: inline; margin-inline-start: 6px; }
+    .kphos-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kphos-delivery-summary { border-top: 0; border-inline-start: 1px solid var(--ui-divider); }
+  }
+
+  @media screen and (min-width: 1280px) {
+    .kphos-plan:has(.kphos-recipe + .kphos-recipe) {
+      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+    }
+    .kphos-plan > section:has(.kphos-recipe + .kphos-recipe) {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      align-content: start;
+      column-gap: var(--ui-card-padding);
+    }
+    .kphos-plan .ui-section-title { grid-column: 1 / -1; }
+    .kphos-recipe + .kphos-recipe {
+      border-block-start: 0;
+      padding-block-start: 0;
+      border-inline-start: 1px solid var(--ui-divider);
+      padding-inline-start: var(--ui-card-padding);
     }
   }
 </style>

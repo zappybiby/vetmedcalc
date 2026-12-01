@@ -50,7 +50,7 @@
 
 <div class="flex min-h-dvh flex-col">
   <main class="flex-1 py-2 sm:py-3 md:py-4">
-    <div class="mx-auto grid min-w-0 max-w-[1280px] gap-2 px-2 sm:px-3 md:px-4">
+    <div class="mx-auto grid min-w-0 max-w-[80rem] gap-2 px-2 sm:px-3 md:px-4">
       <div class="flex min-w-0 justify-center">
         <TabShell>
           <div slot="brand" class="desktop-brand">
@@ -59,10 +59,11 @@
           <button
             slot="tab-extra"
             type="button"
-            class="theme-toggle tab-theme-toggle ui-button z-40 text-[10.5px] font-medium sm:text-xs"
+            class="tab-theme-toggle"
             on:click={toggleTheme}
-            aria-pressed={theme === 'light'}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            role="switch"
+            aria-checked={theme === 'light'}
+            aria-label="Light mode"
             title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
           >
             <span class="theme-toggle-track" aria-hidden="true">
@@ -94,8 +95,8 @@
     </div>
   </main>
 
-  <footer class="app-footer hidden md:flex opacity-70">
-    <div class="mx-auto flex w-full max-w-[1040px] items-center justify-center gap-3 px-4 py-1.5 text-[11px]">
+  <footer class="app-footer hidden md:flex">
+    <div class="mx-auto flex w-full max-w-[1040px] items-center justify-center gap-3 px-4 py-1.5 text-xs">
       <span>VetMedCalc made by Brian L. aka zappybiby.</span>
       <a
         class="app-footer-link inline-flex items-center"

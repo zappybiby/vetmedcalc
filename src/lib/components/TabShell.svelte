@@ -12,14 +12,14 @@
 
   type Tab = { id: string; label: string };
   const tabs: Tab[] = [
-    { id: 'cri',     label: 'CRI calculator' },
+    { id: 'cri',     label: 'CRI Calculator' },
     { id: 'drugbag', label: 'Multi-Drug CRI' },
-    { id: 'insouts', label: 'Ins / outs' },
+    { id: 'insouts', label: 'Ins & Outs' },
     { id: 'rer',     label: 'Tube Feeding' },
-    { id: 'food',    label: 'Food calc' },
+    { id: 'food',    label: 'Food Calculator' },
     { id: 'kphos',   label: 'KPhos/KCl' },
-    { id: 'blood',   label: 'Blood transfusion' },
-    { id: 'cpr',     label: 'CPR labels' },
+    { id: 'blood',   label: 'Blood Transfusion' },
+    { id: 'cpr',     label: 'CPR Labels' },
   ];
 
   let active: Tab['id'] = 'cri';
@@ -35,28 +35,41 @@
     active = id;
   }
 
-  const tabBase = 'ui-tab';
-  const tabActive = 'ui-tab-active';
-  const tabInactive = '';
+  function navigateTabs(event: KeyboardEvent, index: number) {
+    let next: number;
+    switch (event.key) {
+      case 'ArrowRight': next = (index + 1) % tabs.length; break;
+      case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = tabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    selectTab(tabs[next].id);
+    document.getElementById(`tab-${active}`)?.focus();
+  }
 </script>
 
-<section class="grid min-w-0 w-full gap-2" aria-label="Main tools">
-  <div class="tab-strip-outer">
-    <div class="tab-strip-frame">
-      <div class="ui-tablist" role="tablist" aria-label="Tool tabs">
-        {#each tabs as t}
-          <button
-            class={`${tabBase} ${active === t.id ? tabActive : tabInactive}`}
-            role="tab"
-            aria-selected={active === t.id}
-            on:click={() => selectTab(t.id)}
-          >
-            {t.label}
-          </button>
-        {/each}
-        <slot name="tab-extra" />
-      </div>
+<section class="ui-tool-stack w-full" aria-label="Main tools">
+  <div class="ui-tablist">
+    <div class="contents" role="tablist" aria-label="Tool tabs">
+      {#each tabs as t, i}
+        <button
+          type="button"
+          id={`tab-${t.id}`}
+          class="ui-tab"
+          role="tab"
+          aria-controls="tool-panel"
+          aria-selected={active === t.id}
+          tabindex={active === t.id ? 0 : -1}
+          on:keydown={event => navigateTabs(event, i)}
+          on:click={() => selectTab(t.id)}
+        >
+          {t.label}
+        </button>
+      {/each}
     </div>
+    <slot name="tab-extra" />
   </div>
 
   {#if !$cprBatchMode}
@@ -67,9 +80,11 @@
   {/if}
 
   <div
-    class="tool-panel mx-auto w-full max-w-[1040px] min-w-0 overflow-x-auto"
+    class="tool-panel mx-auto w-full max-w-[1040px] min-w-0"
     style:--desktop-tool-width={active === 'cpr' && $cprBatchMode ? '44rem' : desktopWidths[active]}
+    id="tool-panel"
     role="tabpanel"
+    aria-labelledby={`tab-${active}`}
   >
     <div hidden={active !== 'cri'}>
       <CRICalculator />

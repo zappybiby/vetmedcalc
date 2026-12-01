@@ -1,6 +1,6 @@
 import type { MedicationDef } from '@defs';
 import type { CRIViewModel } from '../viewmodels/criViewModel';
-import { formatCriValue } from '../helpers/criRounding';
+import { formatCriMass, formatCriValue } from '../helpers/criRounding';
 import { LABEL_PAGE_SIZE, LABEL_PRINT_GEOMETRY_STYLES } from './geometry';
 
 export type CRILabelComputed = {
@@ -77,17 +77,6 @@ function decimalsForCompactValue(value: number): number {
   return 4;
 }
 
-function formatMassMg(valueMg: number): string {
-  const absMg = Math.abs(valueMg);
-
-  if (absMg > 0 && absMg < 1) {
-    const valueMcg = valueMg * 1000;
-    return `${trimFixed(valueMcg, decimalsForCompactValue(valueMcg))} mcg`;
-  }
-
-  return `${trimFixed(valueMg, decimalsForCompactValue(valueMg))} mg`;
-}
-
 function formatStockConcentration(medication: MedicationDef): string {
   const mgPerMl = concentrationMgPerMl(medication);
 
@@ -130,7 +119,7 @@ export function buildCriLabel(params: CRILabelParams): CRILabelComputed {
     drugText: medication.name,
     sourceConcentrationText: formatStockConcentration(medication),
     stockVolumeText: stockDraw?.volumeText ?? '--',
-    stockMassText: stockDraw ? formatMassMg(stockDraw.massMg) : '--',
+    stockMassText: stockDraw ? formatCriMass(stockDraw.massMg) : '--',
     diluentVolumeText: diluentDraw?.volumeText ?? null,
     finalConcentrationText: viewModel.resultCard.finalConcentrationText,
     deliveryDoseText: viewModel.resultCard.deliveredDoseText,

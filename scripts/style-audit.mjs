@@ -6,7 +6,12 @@ import { build, preview } from 'vite';
 import { layoutProfiles } from '../tests/helpers/layout-profiles.mjs';
 import { scenarios, setDisclosures } from '../tests/helpers/populated-tabs.mjs';
 
-const { values } = parseArgs({ options: { out: { type: 'string', default: 'style-audit' }, baseline: { type: 'string' } } });
+const { values } = parseArgs({ options: {
+  out: { type: 'string', default: 'style-audit' },
+  baseline: { type: 'string' },
+  theme: { type: 'string', default: 'dark' },
+} });
+if (!['dark', 'light'].includes(values.theme)) throw Error('Choose dark or light for --theme');
 const output = path.resolve(values.out);
 const previous = values.baseline ? JSON.parse(await readFile(values.baseline, 'utf8')) : null;
 const screens = Object.fromEntries(Object.entries(layoutProfiles).map(([name, profile]) => [name, profile.viewport]));
@@ -29,12 +34,14 @@ function measure(panel) {
     return { fontPx: parseFloat(s.fontSize), weight: Number(s.fontWeight), casing: s.textTransform };
   }
   const fields = [];
-  for (const el of panel.querySelectorAll('input,select,button[role=switch],.cri-switch')) {
+  for (const el of panel.querySelectorAll('input:not([type=radio]),select,[role=radiogroup]')) {
     if (!visible(el)) continue;
-    const owner = el.labels?.[0];
-    const label = owner?.querySelector('.ui-label') ?? owner ??
-      el.parentElement.querySelector(':scope > .ui-label') ??
-      (el.id === 'cri-final-conc' || el.id === 'cri-rate' ? panel.querySelector('.cri-switch [aria-pressed=true]') : null);
+    const fieldGroup = el.closest('.ui-field');
+    const owners = Array.from(el.labels ?? []);
+    const label = owners.find(owner => owner.matches('.ui-label')) ??
+      owners.map(owner => owner.querySelector('.ui-label')).find(Boolean) ??
+      (el.matches('[role=radiogroup]') ? fieldGroup?.querySelector(':scope > .ui-label') : null) ??
+      (el.matches('input') ? fieldGroup?.querySelector('[role=radiogroup] input:checked')?.labels[0] : null);
     const r = box(el);
     const field = {
       name: el.id || el.getAttribute('aria-label') || label?.textContent.trim() || el.tagName,
@@ -64,8 +71,8 @@ function measure(panel) {
   }
   const emphasis = [];
   const roles = {
-    heading: 'h2,h3,.ui-section-title', result: '.ui-result-value,.ui-row-value,.ui-metric,.ui-metric-compact,.ui-statement-value',
-    unit: '.ui-unit,.cri-unit',
+    heading: 'h2,h3,.ui-section-title', result: '.ui-result-value,.ui-row-value,.ui-statement-value',
+    unit: '.ui-unit',
   };
   for (const [role, selector] of Object.entries(roles)) {
     for (const el of panel.querySelectorAll(selector)) {
@@ -74,7 +81,7 @@ function measure(panel) {
   }
   const spacing = [];
   const controls = 'input,select,textarea,button';
-  const headings = 'h2,h3,h4,.ui-section-title,.ui-label-strong';
+  const headings = 'h2,h3,h4,.ui-section-title';
   const has = (el, selector) => el.matches(selector) || Boolean(el.querySelector(selector));
   function describe(el) {
     const caption = el.querySelector('label,.ui-label,h2,h3,summary');
@@ -121,6 +128,18 @@ function measure(panel) {
   return { panelWidth: px(origin.width), fields, emphasis, spacing };
 }
 
+async function capturePanel(page, panel, file) {
+  const viewport = page.viewportSize();
+  const height = Math.ceil((await panel.boundingBox()).height);
+  // Chromium can switch touch emulation to a fine pointer when it automatically resizes an oversized screenshot.
+  if (height > viewport.height) await page.setViewportSize({ width: viewport.width, height: height + 1 });
+  try {
+    await panel.screenshot({ path: file, animations: 'disabled', scale: 'css' });
+  } finally {
+    if (height > viewport.height) await page.setViewportSize(viewport);
+  }
+}
+
 const observations = [];
 await mkdir(output, { recursive: true });
 await build();
@@ -130,8 +149,9 @@ try {
   try {
     for (const [screen, profile] of Object.entries(layoutProfiles)) {
       for (const [tab, populate] of Object.entries(scenarios)) {
-        const page = await browser.newPage({ ...profile, colorScheme: 'dark' });
+        const page = await browser.newPage({ ...profile, colorScheme: values.theme });
         await page.goto(site.resolvedUrls.local[0]);
+        if (values.theme === 'light') await page.getByRole('switch', { name: 'Light mode' }).click();
         await page.locator('#patient-weight').fill('10');
         await page.getByRole('tab', { name: tab, exact: true }).click();
         const panel = page.getByRole('tabpanel').locator(':scope > div:visible');
@@ -140,7 +160,7 @@ try {
           await page.evaluate(async () => { document.activeElement.blur(); await document.fonts.ready; });
           const screenshot = [screen, tab, state].join('-').toLowerCase().replace(/[^a-z0-9]+/g, '-') + '.png';
           observations.push({ screen, tab, state, screenshot, ...await panel.evaluate(measure) });
-          await panel.screenshot({ path: path.join(output, screenshot), animations: 'disabled', scale: 'css' });
+          await capturePanel(page, panel, path.join(output, screenshot));
         }
         await page.close();
       }
@@ -148,7 +168,7 @@ try {
   } finally { await browser.close(); }
 } finally { await site.close(); }
 
-const snapshot = { version: 2, screens, observations };
+const snapshot = { version: 2, theme: values.theme, screens, observations };
 function flatten(data, includeSpacing) {
   const entries = new Map();
   for (const item of data.observations) {
@@ -187,7 +207,7 @@ const sections = observations.map(item => {
 });
 const overview = observations.filter((item,i,all) => all.findIndex(s => s.tab === item.tab && s.screen === item.screen) === i);
 const html = '<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>VetMedCalc style audit</title><style>body{font:15px/1.5 system-ui;margin:2rem auto;padding:0 1rem;max-width:80rem;color:#15283a}table{border-collapse:collapse;font-variant-numeric:tabular-nums;margin:1rem 0;width:100%}th,td{border-bottom:1px solid #ccd3d9;text-align:left;padding:.3rem .5rem;overflow-wrap:anywhere}summary{cursor:pointer;font-weight:600}details{padding:.65rem 0}a{color:#18588c}</style><h1>VetMedCalc style audit</h1>' +
-  `<p>Chromium viewports in CSS pixels are ${screens.desktop.width} × ${screens.desktop.height} for desktop and ${screens.mobile.width} × ${screens.mobile.height} for Galaxy S24+ portrait. The overview uses the first populated state per tab. Expand a state for the remaining measurements and its screenshot.</p>` +
+  `<p>Captured in ${values.theme} mode at ${screens.desktop.width} × ${screens.desktop.height} CSS pixels on desktop and ${screens.mobile.width} × ${screens.mobile.height} on Galaxy S24+ portrait. The overview uses the first populated state per tab. Expand a state for its measurements and screenshot.</p>` +
   table(['Viewport','Tab','Panel width','Control heights','Label size / weight / case','Text gaps'],overview.map(s => [s.screen,s.tab,s.panelWidth,unique(s.fields.map(f => f.height)),unique(s.fields.filter(f => f.label).map(f => face(f.label))),unique(s.fields.filter(f => f.label).map(f => f.label.textGap))])) +
   '<h2>Spacing between elements</h2><p>Distances run from one visible sibling box to the nearest aligned sibling in each direction. For groups these are wrapper edges. Padding is measured separately, including padding on inner card sections and table cells.</p>' +
   table(['Viewport','Tab','Vertical card gaps','Vertical form gaps','Horizontal form gaps','Heading to content'],overview.map(item =>

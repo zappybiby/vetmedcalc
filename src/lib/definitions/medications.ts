@@ -49,7 +49,7 @@ export const MEDICATIONS: readonly MedicationDef[] = [
   {
     id: 'fentanyl-50',
     name: 'Fentanyl',
-    concentration: { value: 0.05, units: 'mg/mL' },
+    concentration: { value: 50, units: 'mcg/mL' },
     criDoseRange: { minMgPerKgHr: 0.0012, maxMgPerKgHr: 0.0048 },
   },
   {

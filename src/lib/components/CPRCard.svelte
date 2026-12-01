@@ -8,7 +8,6 @@
     renderCprLabelMarkup,
     CPR_LABEL_PRINT_STYLES,
   } from '../labels/cprLabel';
-  import { cprBatchMode } from '../stores/cprUi';
 
   $: p = $patient;
   $: label = computeCprLabel(p);
@@ -24,7 +23,7 @@
     patient.update(prev => prev.species === species ? prev : { ...prev, species });
   }
 
-  function printLabel(): void {
+  export function printLabel(): void {
     const labelMarkup = renderCprLabelMarkup(label);
 
     const iframe = document.createElement('iframe');
@@ -74,19 +73,9 @@
 </script>
 
 <section class="ui-tool-stack" aria-label="CPR Card">
-  <div class="ui-card grid gap-2 ui-card-padding">
-    <div class="cpr-control-grid print:hidden">
-      <div class="cpr-batch-toggle">
-        <SegmentedToggle label="Batch mode" first="Single" second="Batch" secondSelected={$cprBatchMode} onToggle={batch => $cprBatchMode = batch} />
-      </div>
-
-      <button class="ui-button cpr-print-button" on:click={printLabel} disabled={!p.weightKg || !p.species}>
-        Print label
-      </button>
-    </div>
-
+  <div class="ui-card ui-tool-stack ui-card-padding">
     <div class="cpr-patient-grid grid min-w-0 gap-2 sm:gap-3">
-      <label class="grid min-w-0 gap-1.5">
+      <label class="ui-field">
         <span class="ui-label">Patient name</span>
         <input
           id="cpr-patient-name"
@@ -97,8 +86,8 @@
         />
       </label>
 
-      <div class="grid min-w-0 gap-1.5">
-        <div class="ui-label" id="cpr-species-label">Species</div>
+      <div class="ui-field">
+        <div class="ui-label">Species</div>
         <SegmentedToggle label="Species" first="Dog" second="Cat" secondSelected={p.species ? p.species === 'cat' : null} onToggle={cat => selectSpecies(cat ? 'cat' : 'dog')} />
       </div>
     </div>
@@ -106,15 +95,15 @@
     <article class="ui-inset ui-card-padding">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="ui-label-strong">Epinephrine</div>
-          <div class="mt-1 text-sm font-semibold text-slate-100">
+          <h3 class="ui-section-title">Epinephrine</h3>
+          <div class="mt-1 text-sm font-semibold text-foreground">
             {label.epiMed?.concentration.value ?? '—'} {label.epiMed?.concentration.units ?? ''}
           </div>
           <div class="mt-1 ui-meta">{label.epiDose?.mgPerKg ?? '—'} mg/kg</div>
         </div>
         <div class="text-right">
           <div class="ui-label">Volume</div>
-          <div class="mt-1.5 ui-result-value">{fmtVolume(label.epiVolume)} mL</div>
+          <div class="mt-1.5 ui-result-value">{fmtVolume(label.epiVolume)} <span class="ui-unit">mL</span></div>
         </div>
       </div>
     </article>
@@ -122,15 +111,15 @@
     <article class="ui-inset ui-card-padding">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="ui-label-strong">Atropine</div>
-          <div class="mt-1 text-sm font-semibold text-slate-100">
+          <h3 class="ui-section-title">Atropine</h3>
+          <div class="mt-1 text-sm font-semibold text-foreground">
             {label.atropineMed?.concentration.value ?? '—'} {label.atropineMed?.concentration.units ?? ''}
           </div>
           <div class="mt-1 ui-meta">{label.atropineDose?.mgPerKg ?? '—'} mg/kg</div>
         </div>
         <div class="text-right">
           <div class="ui-label">Volume</div>
-          <div class="mt-1.5 ui-result-value">{fmtVolume(label.atropineVolume)} mL</div>
+          <div class="mt-1.5 ui-result-value">{fmtVolume(label.atropineVolume)} <span class="ui-unit">mL</span></div>
         </div>
       </div>
     </article>
@@ -138,12 +127,12 @@
     <article class="ui-inset ui-card-padding">
       <div class="flex items-start justify-between gap-3">
         <div class="min-w-0">
-          <div class="ui-label-strong">ET Tube</div>
+          <h3 class="ui-section-title">ET tube</h3>
         </div>
         <div class="text-right">
-          <div class="ui-label">Estimated ET Tube Size</div>
+          <div class="ui-label">Estimated ET tube size</div>
           <div class="mt-1.5 ui-result-value">
-            {#if label.etEstimate}{label.etEstimate.estimateMm.toFixed(1)} mm{:else}—{/if}
+            {#if label.etEstimate}{label.etEstimate.estimateMm.toFixed(1)} <span class="ui-unit">mm</span>{:else}—{/if}
           </div>
           {#if label.etEstimate}
             <div class="mt-1 ui-meta">
@@ -163,33 +152,9 @@
 </section>
 
 <style>
-  .cpr-control-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
-    align-items: stretch;
-  }
-
-  .cpr-batch-toggle,
-  .cpr-print-button {
-    min-width: 0;
-  }
-
-  .cpr-batch-toggle {
-    width: 176px;
-    max-width: 100%;
-  }
-
-  .cpr-print-button {
-    justify-self: end;
-  }
-
   .cpr-patient-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-
-
-
   @media (min-width: 520px) {
     .cpr-patient-grid {
       grid-template-columns: minmax(0, 1.2fr) minmax(150px, 0.8fr);
@@ -197,9 +162,6 @@
     }
   }
 
-  @media (min-width: 768px) {
-    .cpr-print-button { min-height: 34px; }
-  }
   @media (min-width: 1024px) {
     .cpr-patient-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 11rem); }
   }

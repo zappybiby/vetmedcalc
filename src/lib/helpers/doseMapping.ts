@@ -1,5 +1,5 @@
 
-import { roundToIncrement } from './criRounding';
+import { criValuesDiffer, roundCalculatedToIncrement } from './criRounding';
 
 type SearchParams = {
   S_mg_per_mL: number;            // stock mg/mL
@@ -11,8 +11,6 @@ type SearchParams = {
   maxFillsPerLiquid: number;      // max draws (each can be up to syringe capacity)
   drugSyr: SyringeDef;
   dilSyr: SyringeDef;
-  desiredDurationHr: number;
-  r_plan: number;
   weightings: { conc: number; vol: number }; // objective weighting
   spanSteps: number;              // +/- steps around nearest m0
 };
@@ -41,31 +39,30 @@ type SearchOutcome = {
  */
 function searchSnappedVolumes(p: SearchParams): SearchOutcome {
   const ratio = p.C_target / p.S_mg_per_mL; // desired vStock / V
-  if (ratio <= 0 || ratio >= 1) {
-    // ratio==1 means diluent=0; ratio<=0 invalid. We'll still allow the search to catch diluent=0 below.
-  }
-
-  const m0 = Math.max(1, Math.round((ratio * p.V_target) / p.incDrug)); // m0 ≈ vStock/incDrug
-  const mMin = Math.max(1, m0 - p.spanSteps);
-  const mMax = Math.min(m0 + p.spanSteps, Math.ceil(p.maxFillsPerLiquid * p.drugSyr.sizeCc / p.incDrug));
+  const drugTicksPerMl = 1 / p.incDrug;
+  const diluentTicksPerMl = 1 / p.incDil;
+  const m0 = Math.round(roundCalculatedToIncrement(ratio * p.V_target, p.incDrug) * drugTicksPerMl);
+  const span = ratio === 1 ? 0 : p.spanSteps;
+  const mMin = Math.max(1, m0 - span);
+  const mMax = Math.min(m0 + span, Math.floor(p.maxFillsPerLiquid * p.drugSyr.sizeCc * drugTicksPerMl));
 
   let best: SearchResult | null = null;
-  const incDrug = p.incDrug, incDil = p.incDil;
   let candidatesConsidered = 0;
   let candidatesScored = 0;
 
   for (let m = mMin; m <= mMax; m++) {
-    const vStock = m * incDrug;
+    const vStock = m / drugTicksPerMl;
 
     // If ratio≈1, ideal diluent may be zero; otherwise estimate ideal total and diluent
-    const V_ideal = ratio > 0 ? (vStock / ratio) : p.V_target;
-    let vDilIdeal = Math.max(0, V_ideal - vStock);
+    const V_ideal = vStock / ratio;
+    const vDilIdeal = Math.max(0, V_ideal - vStock);
 
     // Snap diluent to its increment (try nearest and neighbors to give the search wiggle room)
-    const nIdeal = Math.round(vDilIdeal / incDil);
-    for (let dn = -2; dn <= 2; dn++) {
-      const n = Math.max(0, nIdeal + dn);
-      const vDil = n * incDil;
+    const nIdeal = Math.round(roundCalculatedToIncrement(vDilIdeal, p.incDil) * diluentTicksPerMl);
+    const first = Math.max(0, nIdeal - 2);
+    const last = ratio === 1 ? 0 : Math.min(nIdeal + 2, Math.floor(p.maxFillsPerLiquid * p.dilSyr.sizeCc * diluentTicksPerMl));
+    for (let n = first; n <= last; n++) {
+      const vDil = n / diluentTicksPerMl;
       const V = vStock + vDil;
       if (V <= 0) continue;
 
@@ -73,13 +70,8 @@ function searchSnappedVolumes(p: SearchParams): SearchOutcome {
 
       const C_final = p.S_mg_per_mL * (vStock / V);
       if (p.minConcentration && C_final < p.minConcentration * (1 - 8 * Number.EPSILON)) continue;
-      const concErr = Math.abs(C_final - p.C_target) / Math.max(1e-9, p.C_target);
-      const volErr = Math.abs(V - p.V_target) / Math.max(1e-9, p.V_target);
-
-      // Check rough fill counts constraints (not strict; just guard extremes)
-      const fillsDrug = Math.ceil(vStock / p.drugSyr.sizeCc);
-      const fillsDil = Math.ceil(vDil / p.dilSyr.sizeCc);
-      if (fillsDrug > p.maxFillsPerLiquid || fillsDil > p.maxFillsPerLiquid) continue;
+      const concErr = Math.abs(C_final - p.C_target) / p.C_target;
+      const volErr = Math.abs(V - p.V_target) / p.V_target;
 
       candidatesScored++;
 
@@ -112,15 +104,8 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
     typicalRateMlPerHr,
     maxFillsPerLiquid = 20,
     searchSpanSteps = 400,
-    tolerancePct = { concentration: 1, totalVolume: 5 },
     searchWeight = { conc: 0.8, vol: 0.2 },
   } = input;
-
-  const warnings: string[] = [];
-  const tolerancePctUsed = {
-    concentration: tolerancePct.concentration ?? 1,
-    totalVolume: tolerancePct.totalVolume ?? 5,
-  };
 
   // 1) Normalize stock to mg/mL
   const S_mg_per_mL = normalizeConcToMgPerMl(medication.concentration);
@@ -129,14 +114,9 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
   const C_needed = computeNeededConcentrationMgPerMl(doseUnit, desiredDose, weightKg, desiredRateMlPerHr);
 
   // 3) Feasibility: cannot exceed stock concentration by dilution
-  let feasibleAtDesiredRate = true;
-  let C_target = C_needed;
-  if (C_needed - S_mg_per_mL > 1e-9) {
-    feasibleAtDesiredRate = false;
-    C_target = S_mg_per_mL; // you can at most use stock as-is (no diluent)
-    const idealRate = unitConstant(doseUnit) * desiredDose * weightKg / S_mg_per_mL;
-    warnings.push(`Stock too weak to deliver the prescribed dose at ${desiredRateMlPerHr.toFixed(2)} mL/hr. The rate required before pump rounding is ${Number(idealRate.toPrecision(6))} mL/hr.`);
-  }
+  const strengthsMatch = !criValuesDiffer(C_needed, S_mg_per_mL);
+  const feasibleAtDesiredRate = C_needed <= S_mg_per_mL || strengthsMatch;
+  const C_target = strengthsMatch ? S_mg_per_mL : Math.min(C_needed, S_mg_per_mL);
 
   // 4) Choose planning rate (for duration sizing)
   const r_plan = typicalRateMlPerHr && typicalRateMlPerHr > 0 ? typicalRateMlPerHr : desiredRateMlPerHr;
@@ -163,8 +143,6 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
     maxFillsPerLiquid,
     drugSyr,
     dilSyr,
-    desiredDurationHr,
-    r_plan,
     weightings: searchWeight,
     spanSteps: searchSpanSteps,
   });
@@ -172,7 +150,7 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
   // If search fails (should be rare), fall back to naive rounding
   let snappedStock = rawStock;
   let snappedDil = rawDil;
-  let C_final = (S_mg_per_mL * snappedStock) / Math.max(1e-9, snappedStock + snappedDil);
+  let C_final: number;
 
   const best = search.best;
   let snappingMethod: MixturePlan['optimization']['method'] = 'fallback';
@@ -183,55 +161,30 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
     C_final = best.C_final;
     snappingMethod = 'search';
   } else {
-    snappedStock = roundToIncrement(rawStock, drugSyr.incrementMl);
+    snappedStock = roundCalculatedToIncrement(rawStock, drugSyr.incrementMl);
     // Maintain ratio as best we can with diluent increment
     const ratio = C_target / S_mg_per_mL;
     const V_from_ratio = ratio > 0 ? (snappedStock / ratio) : V_target;
-    snappedDil = roundToIncrement(Math.max(0, V_from_ratio - snappedStock), dilSyr.incrementMl);
-    C_final = S_mg_per_mL * (snappedStock / Math.max(1e-9, snappedStock + snappedDil));
-    warnings.push('Used simple rounding because a snapped combo within search bounds was not found.');
+    snappedDil = roundCalculatedToIncrement(Math.max(0, V_from_ratio - snappedStock), dilSyr.incrementMl);
+    C_final = snappedStock > 0 ? S_mg_per_mL * (snappedStock / (snappedStock + snappedDil)) : 0;
   }
 
   const V_final = snappedStock + snappedDil;
 
   // 9) Errors vs targets
-  const relConcErr = Math.abs(C_final - C_target) / Math.max(1e-9, C_target);
-  const relVolErr = Math.abs(V_final - V_target) / Math.max(1e-9, V_target);
+  const relConcErr = Math.abs(C_final - C_target) / C_target;
+  const relVolErr = Math.abs(V_final - V_target) / V_target;
 
   // 10) Build draw plans (fills = ceil(volume / syringe size))
   const stockFills = Math.ceil(snappedStock / drugSyr.sizeCc);
   const dilFills   = Math.ceil(snappedDil  / dilSyr.sizeCc);
 
-  if (stockFills > maxFillsPerLiquid) {
-    warnings.push(`Stock volume ${snappedStock.toFixed(2)} mL requires ${stockFills} fills of ${drugSyr.sizeCc} mL syringe.`);
-  }
-  if (dilFills > maxFillsPerLiquid) {
-    warnings.push(`Diluent volume ${snappedDil.toFixed(2)} mL requires ${dilFills} fills of ${dilSyr.sizeCc} mL syringe.`);
-  }
-
   // 11) Mapping outcomes
   const mappingRate = (unitConstant(doseUnit) * desiredDose * weightKg) / C_final; // r s.t. D at C_final
   const deliveredAtDesiredRate = deliveredDoseFrom(C_final, desiredRateMlPerHr, weightKg, doseUnit);
 
-  // 12) Tolerance checks (informational)
-  const concTol = tolerancePctUsed.concentration / 100;
-  const volTol  = tolerancePctUsed.totalVolume / 100;
-
-  if (relConcErr > concTol) {
-    warnings.push(
-      `Concentration error ${(100*relConcErr).toFixed(2)}% exceeds tolerance ${(100*concTol).toFixed(2)}%.`
-    );
-  }
-  if (relVolErr > volTol) {
-    warnings.push(
-      `Total volume error ${(100*relVolErr).toFixed(2)}% exceeds tolerance ${(100*volTol).toFixed(2)}%.`
-    );
-  }
-
-  // 13) Package result
   const plan: MixturePlan = {
     feasibleAtDesiredRate,
-    warnings,
 
     neededConcentrationMgPerMl: C_needed,
     chosenConcentrationMgPerMl: C_final,
@@ -275,7 +228,6 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
       candidatesScored: search.candidatesScored,
       spanSteps: searchSpanSteps,
       weight: searchWeight,
-      tolerancePct: tolerancePctUsed,
     },
   };
 
@@ -294,11 +246,6 @@ export type MappingInput = {
   syringes: readonly SyringeDef[];   // from your SYRINGES list
   typicalRateMlPerHr?: number;       // if you expect to run mostly above/below r_ref
   minConcentrationMgPerMl?: number;
-  // tolerances & search knobs (all optional)
-  tolerancePct?: {
-    concentration?: number;          // default 1 (%)
-    totalVolume?: number;            // default 5 (%)
-  };
   maxFillsPerLiquid?: number;        // default 20 (per syringe chosen for drug/diluent)
   searchSpanSteps?: number;          // default 400 (± around the nearest stock ticks)
   searchWeight?: { conc: number; vol: number }; // default conc: 0.8, vol: 0.2
@@ -315,7 +262,6 @@ export type DrawPlan = {
 
 export type MixturePlan = {
   feasibleAtDesiredRate: boolean;
-  warnings: string[];
 
   // Target mapping & concentration
   neededConcentrationMgPerMl: number;        // C_needed
@@ -350,7 +296,6 @@ export type MixturePlan = {
     candidatesScored: number;
     spanSteps: number;
     weight: { conc: number; vol: number };
-    tolerancePct: Required<NonNullable<MappingInput['tolerancePct']>>;
   };
 };
 
@@ -410,7 +355,7 @@ export function chooseSyringeForVolume(volMl: number, syringes: readonly Syringe
   // but we choose the smallest that minimizes increment (precision). We'll compute fills later.
   const sorted = [...syringes].sort((a, b) => a.sizeCc - b.sizeCc || a.incrementMl - b.incrementMl);
   // If volume fits in any syringe in 1 fill, pick the one with smallest increment among those
-  const oneFillCandidates = sorted.filter(s => s.sizeCc >= volMl);
+  const oneFillCandidates = sorted.filter(s => s.sizeCc >= volMl || !criValuesDiffer(s.sizeCc, volMl));
   if (oneFillCandidates.length) {
     // Among 1-fill candidates, pick smallest increment; tie-break by smallest size
     return oneFillCandidates.sort((a, b) => a.incrementMl - b.incrementMl || a.sizeCc - b.sizeCc)[0];

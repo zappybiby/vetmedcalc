@@ -1,12 +1,13 @@
 import { SYRINGES } from '../definitions/syringes';
+import { chooseSyringeForVolume } from './doseMapping';
+import { criValuesDiffer, roundCalculatedToIncrement, roundToIncrement } from './criRounding';
 
 export const DOSE_TARGET_PCT = 1;
-export const DOSE_REVIEW_PCT = 5;
-const EARLY_MINUTES = 10;
-const LATE_MINUTES = 30;
+export const EARLY_MINUTES = 10;
+export const LATE_MINUTES = 30;
 const EPS = 1e-9;
 
-type DrugInput = { doseMgKgHr: number; concentrationMgMl: number };
+type DrugInput = { name?: string; doseMgKgHr: number; concentrationMgMl: number };
 type Input = {
   weightKg: number;
   bagMl: number;
@@ -18,26 +19,40 @@ type Input = {
 
 function prepare(input: Input, rate: number) {
   const hours = input.bagMl / rate;
-  const drugs = input.drugs.map(drug => {
+  const drugs = [];
+  let hundredthsMl = 0;
+  let worstErrorPct = 0;
+  for (const [index, drug] of input.drugs.entries()) {
     const amount = drug.doseMgKgHr * input.weightKg * hours;
     const rawDraw = amount / drug.concentrationMgMl;
-    const syringe = SYRINGES.find(s => s.sizeCc >= rawDraw) ?? SYRINGES[SYRINGES.length - 1];
-    const ticksPerMl = 1 / syringe.incrementMl;
-    // A positive requested dose must never become a zero-drug preparation.
-    const draw = Math.max(1, Math.round(rawDraw * ticksPerMl)) / ticksPerMl;
+    const syringe = chooseSyringeForVolume(rawDraw, SYRINGES);
+    const draw = roundCalculatedToIncrement(rawDraw, syringe.incrementMl);
+    if (draw === 0) {
+      const name = drug.name || `Medication ${index + 1}`;
+      return { plan: null, error: `${name}: the stock drug draw rounds to 0 mL on a ${syringe.incrementMl} mL scale at ${rate} mL/hr.` };
+    }
+    hundredthsMl += Math.round(draw * 100);
     const drawnMg = draw * drug.concentrationMgMl;
     const bagConcentrationMgMl = drawnMg / input.bagMl;
-    const deliveredMgKgHr = drawnMg * rate / input.bagMl / input.weightKg;
+    const deliveredMgKgHr = bagConcentrationMgMl * rate / input.weightKg;
     const errorPct = (deliveredMgKgHr / drug.doseMgKgHr - 1) * 100;
-    return { amount, rawDraw, syringe, draw, bagConcentrationMgMl, deliveredMgKgHr, errorPct };
-  });
-  const totalDraw = drugs.reduce((sum, drug) => sum + drug.draw, 0);
-  const worstErrorPct = Math.max(...drugs.map(drug => Math.abs(drug.errorPct)));
-  if (!Number.isFinite(hours) || !Number.isFinite(totalDraw) || !Number.isFinite(worstErrorPct)
-    || totalDraw > input.bagMl + EPS) return null;
-  return { rate, hours, drugs, totalDraw, worstErrorPct };
+    if (!Number.isSafeInteger(hundredthsMl) || !Number.isFinite(errorPct) || deliveredMgKgHr <= 0) {
+      return { plan: null, error: 'The entered values exceed the calculation range.' };
+    }
+    const belowFirstMark = rawDraw < syringe.incrementMl && criValuesDiffer(rawDraw, syringe.incrementMl);
+    const fills = Math.ceil(draw / syringe.sizeCc);
+    drugs.push({ amount, rawDraw, syringe, draw, fills, belowFirstMark, bagConcentrationMgMl, deliveredMgKgHr, errorPct });
+    worstErrorPct = Math.max(worstErrorPct, Math.abs(errorPct));
+  }
+  const totalDraw = hundredthsMl / 100;
+  const removalMl = Math.ceil(totalDraw);
+  if (removalMl > input.bagMl) return { plan: null, error: 'Required withdrawal exceeds the starting bag volume.' };
+  if (removalMl === input.bagMl && totalDraw < input.bagMl) {
+    return { plan: null, error: 'The whole-mL withdrawal would empty the bag and leave no base fluid for dilution.' };
+  }
+  return { plan: { rate, hours, drugs, totalDraw, removalMl, worstErrorPct } };
 }
-export type BagPlan = NonNullable<ReturnType<typeof prepare>>;
+export type BagPlan = NonNullable<ReturnType<typeof prepare>['plan']>;
 export type BagOutcome = { plan: BagPlan; error?: never } | { plan: null; error: string };
 
 function prefer(candidate: BagPlan, best: BagPlan, duration: number): boolean {
@@ -57,9 +72,8 @@ function prefer(candidate: BagPlan, best: BagPlan, duration: number): boolean {
   return candidate.worstErrorPct < best.worstErrorPct;
 }
 
-/** Enumerate pump settings; at each rate, choose each drug's nearest positive syringe tick.
- * The bag stays fixed. Duration is a preference within explicit bounds; rate mode is locked.
- * Percentage thresholds are calculation goals, not drug-specific clinical dose limits.
+/** Compare measurable preparations at each eligible pump setting.
+ * Use the dose precision goal to rank plans within the allowed duration window.
  */
 export function optimizeDrugBag(input: Input): BagOutcome {
   const positive = (v: number) => Number.isFinite(v) && v > 0;
@@ -72,8 +86,8 @@ export function optimizeDrugBag(input: Input): BagOutcome {
   let lastTick: number;
   if (input.mode === 'rate') {
     if (!positive(input.rateMlHr)) return { plan: null, error: 'Enter a positive pump rate.' };
-    firstTick = lastTick = Math.round(input.rateMlHr * scale);
-    if (firstTick === 0) return { plan: null, error: 'Rate is below the selected pump increment.' };
+    firstTick = lastTick = Math.round(roundToIncrement(input.rateMlHr, input.increment) * scale);
+    if (firstTick === 0) return { plan: null, error: `The requested rate rounds to 0 mL/hr at ${input.increment} mL/hr increments.` };
   } else {
     const { durationHr } = input;
     if (!positive(durationHr) || EARLY_MINUTES >= durationHr * 60) {
@@ -88,9 +102,14 @@ export function optimizeDrugBag(input: Input): BagOutcome {
     return { plan: null, error: 'Rate range is too large. Enter a pump rate instead.' };
   }
   let best: BagPlan | null = null;
+  let error = 'No measurable preparation fits the available settings.';
   for (let tick = firstTick; tick <= lastTick; tick++) {
     const candidate = prepare(input, tick / scale);
-    if (candidate && (!best || input.mode === 'rate' || prefer(candidate, best, input.durationHr))) best = candidate;
+    if (!candidate.plan) {
+      error = candidate.error;
+    } else if (!best || input.mode === 'rate' || prefer(candidate.plan, best, input.durationHr)) {
+      best = candidate.plan;
+    }
   }
-  return best ? { plan: best } : { plan: null, error: 'Drug volumes exceed the bag capacity at the available rates.' };
+  return best ? { plan: best } : { plan: null, error };
 }

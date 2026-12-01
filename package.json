@@ -9,7 +9,7 @@
   "scripts": {
     "audit:styles": "node scripts/style-audit.mjs",
     "pretest": "npm run test:cri && npm run build",
-    "test:cri": "node --test tests/cri-rounding.mjs",
+    "test:cri": "node --test tests/cri-rounding.mjs tests/cri-properties.mjs tests/walkthroughs.mjs",
     "test": "playwright test",
     "dev": "vite",
     "build": "vite build",

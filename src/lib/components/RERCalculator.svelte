@@ -1,10 +1,10 @@
 <script lang="ts">
+  import CalculationStep from './CalculationStep.svelte';
   import SegmentedToggle from './SegmentedToggle.svelte';
   import ToolDisclosure from './ToolDisclosure.svelte';
   import { calculateRERPlan, type RERPlan } from '../helpers/rer';
   import { patient, type Patient } from '../stores/patient';
 
-  type MathToken = { kind: 'num' | 'op' | 'text'; text: string };
   type CalculationRow = { label: string; math: string };
 
   const DEFAULT_KCAL_PER_ML = 0.9;
@@ -48,31 +48,6 @@
   function fmtCompact(value: number | null | undefined, maxDigits = 2): string {
     if (value == null || Number.isNaN(value)) return '—';
     return Number(Number(value).toFixed(maxDigits)).toString();
-  }
-
-  function tokenizeMath(expr: string): MathToken[] {
-    const tokens: MathToken[] = [];
-    const re = /(-?\d+(?:\.\d+)?)|([=≈×÷^()+;])/g;
-    let lastIndex = 0;
-    let match: RegExpExecArray | null;
-
-    while ((match = re.exec(expr)) !== null) {
-      const idx = match.index;
-      if (idx > lastIndex) {
-        tokens.push({ kind: 'text', text: expr.slice(lastIndex, idx) });
-      }
-
-      if (match[1]) tokens.push({ kind: 'num', text: match[1] });
-      else if (match[2]) tokens.push({ kind: 'op', text: match[2] });
-
-      lastIndex = idx + match[0].length;
-    }
-
-    if (lastIndex < expr.length) {
-      tokens.push({ kind: 'text', text: expr.slice(lastIndex) });
-    }
-
-    return tokens;
   }
 
   let kcalPerMlValue: number | null = null;
@@ -146,7 +121,7 @@
     : [];
 </script>
 
-<section class="ui-tool-stack text-slate-200" aria-label="Tube Feeding">
+<section class="ui-tool-stack text-body" aria-label="Tube Feeding">
   <div class="ui-tool-stack">
     <div class="ui-card min-w-0 ui-card-padding">
       <div class={`grid items-end gap-2 min-[360px]:grid-cols-2 sm:gap-3 ${continuousFeeding ? 'ui-inputs-two' : 'ui-inputs-three xl:grid-cols-3'}`}>
@@ -160,20 +135,24 @@
           />
         </div>
 
-        <label class="grid gap-1.5">
-          <span class="ui-label">Diet density <span class="normal-case">(kcal/mL)</span></span>
-          <input
-            class="field-control"
-            type="number"
-            min="0"
-            step="0.01"
-            bind:value={kcalPerMl}
-            inputmode="decimal"
-            placeholder="e.g., 0.9"
-          />
+        <label class="ui-field">
+          <span class="ui-label">Diet density</span>
+          <span class="ui-quantity">
+            <input
+              class="field-control"
+              type="number"
+              min="0"
+              step="0.01"
+              bind:value={kcalPerMl}
+              inputmode="decimal"
+              aria-label="Diet density (kcal/mL)"
+              placeholder="e.g., 0.9"
+            />
+            <span class="ui-unit">kcal/mL</span>
+          </span>
         </label>
 
-        <label class="grid gap-1.5">
+        <label class="ui-field">
           <span class="ui-label">RER factor</span>
           <input
             class="field-control"
@@ -187,17 +166,21 @@
         </label>
 
         {#if !continuousFeeding}
-          <label class="grid gap-1.5 min-[360px]:col-span-2 xl:col-span-1">
-            <span class="ui-label">Interval (hours)</span>
-            <input
-              class="field-control"
-              type="number"
-              min="0"
-              step="0.25"
-              bind:value={intervalHours}
-              inputmode="decimal"
-              placeholder="e.g., 6"
-            />
+          <label class="ui-field min-[360px]:col-span-2 xl:col-span-1">
+            <span class="ui-label">Interval</span>
+            <span class="ui-quantity">
+              <input
+                class="field-control"
+                type="number"
+                min="0"
+                step="0.25"
+                bind:value={intervalHours}
+                inputmode="decimal"
+                aria-label="Interval (hours)"
+                placeholder="e.g., 6"
+              />
+              <span class="ui-unit">hr</span>
+            </span>
           </label>
         {/if}
       </div>
@@ -207,7 +190,7 @@
       </div>
 
       {#if issues.length}
-        <div class="mt-2 ui-alert border-amber-300/30 bg-amber-950/40 text-amber-100 sm:mt-3">
+        <div class="mt-2 ui-alert ui-alert-warning sm:mt-3" role="alert">
           {#each issues as issue}
             <div>{issue}</div>
           {/each}
@@ -217,80 +200,41 @@
 
     {#if plan}
       <div class="ui-tool-stack md:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
-        {#if continuousFeeding}
-          <article class="ui-card ui-card-padding min-w-0" aria-labelledby="continuous-feeding-heading">
-            <h2 id="continuous-feeding-heading" class="ui-label-strong">Continuous rate</h2>
-            <div class="ui-result-value continuous-feeding-value mt-1.5">
-              {continuousRate} <span class="ui-unit">mL/hr</span>
-            </div>
-          </article>
-        {:else}
-          <div class="ui-card ui-card-padding min-w-0">
-            <div class="ui-label-strong">Give every {fmtCompact(plan.intervalHours)} <span class="normal-case">hr</span></div>
-            <div class="ui-result-value mt-1.5">{fmtWhole(plan.mlPerInterval)} mL</div>
-            <div class="mt-1.5 text-sm text-slate-300 sm:mt-2">
+        <article class="ui-card ui-card-padding min-w-0" aria-labelledby="feeding-result-heading">
+          <h2 class="ui-section-title" id="feeding-result-heading">
+            {continuousFeeding ? 'Continuous rate' : `Give every ${fmtCompact(plan.intervalHours)} hr`}
+          </h2>
+          <div class="ui-result-value mt-1.5">
+            {continuousFeeding ? continuousRate : fmtWhole(plan.mlPerInterval)}
+            <span class="ui-unit">{continuousFeeding ? 'mL/hr' : 'mL'}</span>
+          </div>
+          {#if !continuousFeeding}
+            <div class="mt-1.5 text-sm text-secondary sm:mt-2">
               Delivers about {fmtWhole(plan.kcalPerInterval)} kcal q{fmtCompact(plan.intervalHours)}h
             </div>
-          </div>
-        {/if}
+          {/if}
+        </article>
 
         <div class="ui-card ui-card-padding min-w-0">
-          <header class="ui-label-strong">Quick reference</header>
-          <div class="mt-2 grid gap-2 text-sm sm:mt-3 sm:gap-3">
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-              <span class="text-slate-300">Calorie goal</span>
-              <span class="font-black tabular-nums text-slate-100">{fmtWhole(plan.targetKcalPerDay)} kcal/day</span>
-            </div>
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-              <span class="text-slate-300">Daily volume</span>
-              <span class="font-black tabular-nums text-slate-100">{fmtWhole(plan.totalMlPerDay)} mL/day</span>
-            </div>
-            <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-              <span class="text-slate-300">Diet density</span>
-              <span class="font-black tabular-nums text-slate-100">{fmt(plan.kcalPerMl, 2)} kcal/mL</span>
-            </div>
-          </div>
+          <h2 class="ui-section-title">Quick reference</h2>
+          <dl class="mt-2 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2 text-sm sm:mt-3 sm:gap-3">
+            <dt class="text-secondary">Calorie goal</dt>
+            <dd class="ui-row-value text-right">{fmtWhole(plan.targetKcalPerDay)} <span class="ui-unit">kcal/day</span></dd>
+            <dt class="text-secondary">Daily volume</dt>
+            <dd class="ui-row-value text-right">{fmtWhole(plan.totalMlPerDay)} <span class="ui-unit">mL/day</span></dd>
+            <dt class="text-secondary">Diet density</dt>
+            <dd class="ui-row-value text-right">{fmt(plan.kcalPerMl, 2)} <span class="ui-unit">kcal/mL</span></dd>
+          </dl>
         </div>
       </div>
 
-    <ToolDisclosure title="Calculation summary">
-      <div>
-          <div class="grid gap-2">
-            {#each calculationRows as row}
-              <div class="ui-inset grid gap-1.5 px-2.5 py-2 sm:px-3 lg:grid-cols-[168px_minmax(0,1fr)] lg:items-center lg:gap-3 lg:py-1.5">
-                <div class="text-[12px] font-semibold leading-snug text-slate-200">{row.label}</div>
-
-                <div class="ui-formula">
-                  <span class="whitespace-pre-wrap break-words">
-                    {#each tokenizeMath(row.math) as t}
-                      <span class={t.kind === 'num'
-                        ? 'font-semibold text-slate-100'
-                        : t.kind === 'op'
-                          ? 'text-slate-400'
-                          : 'text-slate-200'}
-                      >
-                        {t.text}
-                      </span>
-                    {/each}
-                  </span>
-                </div>
-              </div>
-            {/each}
-          </div>
-        </div>
-    </ToolDisclosure>
+      <ToolDisclosure title="Calculation summary">
+        <ol class="list-decimal pl-6">
+          {#each calculationRows as row}
+            <CalculationStep label={row.label} math={row.math} />
+          {/each}
+        </ol>
+      </ToolDisclosure>
     {/if}
   </div>
 </section>
-
-<style>
-  .continuous-feeding-value {
-    font-size: clamp(2rem, 3.6vw, 2.375rem);
-    line-height: 1.1;
-    overflow-wrap: anywhere;
-  }
-  .continuous-feeding-value .ui-unit {
-    font-size: 14px;
-    white-space: nowrap;
-  }
-</style>

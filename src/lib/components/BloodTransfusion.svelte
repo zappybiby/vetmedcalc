@@ -71,39 +71,47 @@
   $: if (!hasInput) summaryOpen = false;
 </script>
 
-<section class="ui-tool-stack text-slate-200" aria-label="Blood transfusion planner">
+<section class="ui-tool-stack text-body" aria-label="Blood transfusion planner">
   <div class="grid min-w-0 gap-2 sm:gap-3">
     <div class="ui-card min-w-0 ui-card-padding">
       <div class="ui-inputs-two grid gap-2 min-[360px]:grid-cols-2 sm:gap-3">
-        <label class="grid gap-1.5">
-          <span class="ui-label">Total volume <span class="normal-case">(mL)</span></span>
-          <input
-            class="field-control"
-            type="number"
-            min="0"
-            step="1"
-            bind:value={totalVolumeMl}
-            inputmode="decimal"
-            placeholder="e.g., 250"
-          />
+        <label class="ui-field">
+          <span class="ui-label">Total volume</span>
+          <span class="ui-quantity">
+            <input
+              class="field-control"
+              type="number"
+              min="0"
+              step="1"
+              bind:value={totalVolumeMl}
+              inputmode="decimal"
+              aria-label="Total volume (mL)"
+              placeholder="e.g., 250"
+            />
+            <span class="ui-unit">mL</span>
+          </span>
         </label>
 
-        <label class="grid gap-1.5">
-          <span class="ui-label">Total time <span class="normal-case">(hr)</span></span>
-          <input
-            class="field-control"
-            type="number"
-            min="0"
-            step="0.1"
-            bind:value={totalTimeHr}
-            inputmode="decimal"
-            placeholder="e.g., 3"
-          />
+        <label class="ui-field">
+          <span class="ui-label">Total time</span>
+          <span class="ui-quantity">
+            <input
+              class="field-control"
+              type="number"
+              min="0"
+              step="0.1"
+              bind:value={totalTimeHr}
+              inputmode="decimal"
+              aria-label="Total time (hr)"
+              placeholder="e.g., 3"
+            />
+            <span class="ui-unit">hr</span>
+          </span>
         </label>
       </div>
 
       {#if showIssues}
-        <div class="mt-3 ui-alert border-amber-300/30 bg-amber-950/40 text-amber-100">
+        <div class="mt-3 ui-alert ui-alert-warning" role="alert">
           {#each issues as issue}
             <div>{issue}</div>
           {/each}
@@ -120,29 +128,38 @@
         <h3 class="ui-section-title">Step-by-step plan</h3>
         {#if plan}
           <div class="mt-2 sm:mt-3">
-            <table class="blood-schedule w-full text-[12px] sm:text-sm">
-              <thead class="ui-label">
+            <table class="blood-schedule w-full text-right text-sm tabular-nums" aria-label="Transfusion schedule">
+              <thead class="bg-surface-sunken">
                 <tr class="border-b ui-rule">
-                  <th class="px-1.5 py-1.5 text-left sm:px-3 sm:py-2">Interval</th>
-                  <th class="px-1.5 py-1.5 text-right sm:px-3 sm:py-2">Rate <span class="normal-case">(mL/hr)</span></th>
-                  <th class="px-1.5 py-1.5 text-right sm:px-3 sm:py-2">Volume <span class="normal-case">(mL)</span></th>
-                  <th class="px-1.5 py-1.5 text-right sm:px-3 sm:py-2">Cumulative <span class="normal-case">(mL)</span></th>
+                  <th scope="col" class="ui-label text-left">Interval</th>
+                  <th scope="col" class="ui-label">Rate <span class="ui-unit">(mL/hr)</span></th>
+                  <th scope="col" class="ui-label">Volume <span class="ui-unit">(mL)</span></th>
+                  <th scope="col" class="ui-label">Cumulative <span class="ui-unit">(mL)</span></th>
                 </tr>
               </thead>
               <tbody class="ui-table-rows">
                 {#each plan.steps as step}
-                  <tr class="text-slate-200">
-                    <td class="px-1.5 py-1.5 font-semibold text-slate-100 sm:px-3 sm:py-2">{intervalLabel(step)}</td>
-                    <td data-label="Rate (mL/hr)" class="px-1.5 py-1.5 text-right tabular-nums sm:px-3 sm:py-2">{fmt(step.rateMlHr, 0)}</td>
-                    <td data-label="Volume (mL)" class="px-1.5 py-1.5 text-right tabular-nums sm:px-3 sm:py-2">{fmt(step.volumeMl, 2)}</td>
-                    <td data-label="Cumulative (mL)" class="px-1.5 py-1.5 text-right tabular-nums sm:px-3 sm:py-2">{fmt(step.cumulativeMl, 2)}</td>
+                  <tr>
+                    <th scope="row" class="text-left font-semibold">{intervalLabel(step)}</th>
+                    <td class="ui-row-value">
+                      <span class="ui-label sm:hidden" aria-hidden="true">Rate <span class="ui-unit">(mL/hr)</span></span>
+                      {fmt(step.rateMlHr, 0)}
+                    </td>
+                    <td>
+                      <span class="ui-label sm:hidden" aria-hidden="true">Volume <span class="ui-unit">(mL)</span></span>
+                      {fmt(step.volumeMl, 2)}
+                    </td>
+                    <td>
+                      <span class="ui-label sm:hidden" aria-hidden="true">Cumulative <span class="ui-unit">(mL)</span></span>
+                      {fmt(step.cumulativeMl, 2)}
+                    </td>
                   </tr>
                 {/each}
               </tbody>
             </table>
           </div>
         {:else}
-          <div class="mt-3 text-sm text-slate-400">Enter a total volume and a total time greater than 1 hour.</div>
+          <div class="mt-3 text-sm text-muted">Enter a total volume and a total time greater than 1 hour.</div>
         {/if}
       </div>
 
@@ -151,35 +168,35 @@
           {#if plan}
             <div class="grid gap-2 text-sm md:grid-cols-2 md:gap-x-6">
               <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                <span class="text-slate-300">Ideal final rate</span>
-                <span class="font-black tabular-nums text-slate-100">{fmt(plan.summary.idealFinalRateMlHr, 2)} mL/hr</span>
+                <span class="text-secondary">Ideal final rate</span>
+                <span class="ui-row-value">{fmt(plan.summary.idealFinalRateMlHr, 2)} <span class="ui-unit">mL/hr</span></span>
               </div>
               <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                <span class="text-slate-300">Final rate (rounded)</span>
-                <span class="font-black tabular-nums text-slate-100">{fmt(plan.summary.finalRateMlHr, 0)} mL/hr</span>
+                <span class="text-secondary">Final rate (rounded)</span>
+                <span class="ui-row-value">{fmt(plan.summary.finalRateMlHr, 0)} <span class="ui-unit">mL/hr</span></span>
               </div>
               <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                <span class="text-slate-300">Total time</span>
-                <span class="font-black tabular-nums text-slate-100">{fmt(plan.summary.totalHours, 2)} hr</span>
+                <span class="text-secondary">Total time</span>
+                <span class="ui-row-value">{fmt(plan.summary.totalHours, 2)} <span class="ui-unit">hr</span></span>
               </div>
               <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                <span class="text-slate-300">Target volume</span>
-                <span class="font-black tabular-nums text-slate-100">{fmt(plan.summary.targetVolumeMl, 2)} mL</span>
+                <span class="text-secondary">Target volume</span>
+                <span class="ui-row-value">{fmt(plan.summary.targetVolumeMl, 2)} <span class="ui-unit">mL</span></span>
               </div>
               <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                <span class="text-slate-300">Delivered volume</span>
-                <span class="font-black tabular-nums text-slate-100">{fmt(plan.summary.deliveredVolumeMl, 2)} mL</span>
+                <span class="text-secondary">Delivered volume</span>
+                <span class="ui-row-value">{fmt(plan.summary.deliveredVolumeMl, 2)} <span class="ui-unit">mL</span></span>
               </div>
               <div class="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-                <span class="text-slate-300">Delta vs target</span>
-                <span class="font-black tabular-nums text-slate-100">{fmtSigned(plan.summary.deltaMl, 2)} mL</span>
+                <span class="text-secondary">Delta vs target</span>
+                <span class="ui-row-value">{fmtSigned(plan.summary.deltaMl, 2)} <span class="ui-unit">mL</span></span>
               </div>
             </div>
             <div class="mt-2 ui-meta">
               Rates are rounded to whole mL/hr (minimum 1). Delivered volume can differ slightly from target.
             </div>
           {:else}
-            <div class="text-sm text-slate-400">Enter a total volume and a total time greater than 1 hour.</div>
+            <div class="text-sm text-muted">Enter a total volume and a total time greater than 1 hour.</div>
           {/if}
         </div>
       </ToolDisclosure>
@@ -188,6 +205,7 @@
 </section>
 
 <style>
+  .blood-schedule :is(th, td) { padding: 8px 12px; }
   @media (min-width: 1024px) {
     .blood-setup-note { text-align: center; }
   }
@@ -195,10 +213,8 @@
     .blood-schedule, .blood-schedule tbody { display: block; }
     .blood-schedule thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
     .blood-schedule tbody tr { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 8px; padding-block: 8px; }
-    .blood-schedule tbody tr + tr { padding-top: 14px; }
-    .blood-schedule td { min-width: 0; padding: 0; }
-    .blood-schedule td:first-child { grid-column: 1 / -1; text-align: left; font-size: 14px; }
-    .blood-schedule td[data-label] { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; font-size: 14px; font-weight: 700; text-align: left; }
-    .blood-schedule td[data-label]::before { content: attr(data-label); color: var(--ui-text-400); font-size: 10px; font-weight: 400; }
+    .blood-schedule :is(th, td) { min-width: 0; padding: 0; }
+    .blood-schedule tbody th { grid-column: 1 / -1; }
+    .blood-schedule td { display: grid; align-content: start; gap: 2px; text-align: left; }
   }
 </style>

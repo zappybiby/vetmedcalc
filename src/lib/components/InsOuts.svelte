@@ -50,71 +50,64 @@
     : Number(urineOutMl) / windowHours / weightKg;
 </script>
 
-<section class="ui-tool-stack text-slate-200" aria-label="Ins and outs calculator">
+<section class="ui-tool-stack text-body" aria-label="Ins and outs calculator">
   <article class="ui-card ui-card-padding">
     <div class="io-inputs">
-    <div class="ui-field io-period">
-      <div class="ui-field-heading">
-        <label class="ui-label" for="io-duration">Time period</label>
-      </div>
-      <div class="io-control-row">
-        <input
-          id="io-duration"
-          class="field-control"
-          type="number"
-          min="0.25"
-          step="0.25"
-          bind:value={hoursWindow}
-          inputmode="decimal"
-        />
-        <span class="ui-unit">hr</span>
-      </div>
-    </div>
+      <label class="ui-field">
+        <span class="ui-label">Time period</span>
+        <span class="ui-quantity">
+          <input
+            id="io-duration"
+            class="field-control"
+            type="number"
+            min="0.25"
+            step="0.25"
+            bind:value={hoursWindow}
+            inputmode="decimal"
+            aria-label="Time period (hr)"
+          />
+          <span class="ui-unit">hr</span>
+        </span>
+      </label>
 
-    <div class="ui-field">
-      <div class="ui-field-heading">
+      <div class="ui-field">
         <label class="ui-label" for={insMode === 'rate' ? 'ins-rate' : 'ins-total'}>Fluid in</label>
+        <div class="io-intake">
+          <SegmentedToggle label="Fluid in rate mode" first="Total" second="Rate" secondSelected={insMode === 'rate'} onToggle={rate => insMode = rate ? 'rate' : 'total'} />
+          <label class="ui-quantity">
+            <input
+              id={insMode === 'rate' ? 'ins-rate' : 'ins-total'}
+              class="field-control"
+              type="number"
+              min="0"
+              step={insMode === 'rate' ? '0.1' : '1'}
+              bind:value={insMl}
+              aria-label={insMode === 'rate' ? 'Fluid in (mL/hr)' : 'Fluid in (mL)'}
+              inputmode="decimal"
+              placeholder="0"
+            />
+            <span class="ui-unit" aria-hidden="true">{insMode === 'rate' ? 'mL/hr' : 'mL'}</span>
+          </label>
+        </div>
+      </div>
 
-      </div>
-      <div class="io-control-row">
-        <input
-          id={insMode === 'rate' ? 'ins-rate' : 'ins-total'}
-          class="field-control"
-          type="number"
-          min="0"
-          step={insMode === 'rate' ? '0.1' : '1'}
-          bind:value={insMl}
-          aria-label={insMode === 'rate' ? 'Fluid in (mL/hr)' : 'Fluid in (mL)'}
-          inputmode="decimal"
-          placeholder="0"
-        />
-        <span class="ui-unit">{insMode === 'rate' ? 'mL/hr' : 'mL'}</span>
-      </div>
-    </div>
-
-    <div class="ui-field">
-      <div class="ui-field-heading">
-        <label class="ui-label" for="out-total">Urine out</label>
-      </div>
-      <div class="io-control-row">
-        <input
-          id="out-total"
-          class="field-control"
-          type="number"
-          min="0"
-          step="1"
-          bind:value={urineOutMl}
-          aria-label="Urine out (mL)"
-          inputmode="decimal"
-          placeholder="0"
-        />
-        <span class="ui-unit">mL</span>
-      </div>
-    </div>
-    <div class="ui-field io-mode">
-      <span class="ui-label text-center">Fluid in mode</span>
-      <SegmentedToggle label="Fluid in rate mode" first="Total" second="Rate" secondSelected={insMode === 'rate'} onToggle={rate => insMode = rate ? 'rate' : 'total'} />
-    </div>
+      <label class="ui-field">
+        <span class="ui-label">Urine out</span>
+        <span class="ui-quantity">
+          <input
+            id="out-total"
+            class="field-control"
+            type="number"
+            min="0"
+            step="1"
+            bind:value={urineOutMl}
+            aria-label="Urine out (mL)"
+            inputmode="decimal"
+            placeholder="0"
+          />
+          <span class="ui-unit">mL</span>
+        </span>
+      </label>
     </div>
   </article>
 
@@ -141,45 +134,17 @@
 </section>
 
 <style>
-  .io-mode { grid-column: 2; grid-row: 1; }
-  .io-result-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 12px; }
-  @media (min-width: 640px) {
-    .io-result-row { grid-template-columns: 12rem auto; justify-content: start; }
-  }
-  .io-inputs {
+  .io-inputs, .io-intake, .io-result-row {
     display: grid;
     min-width: 0;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: start;
-    gap: 12px;
+    gap: 8px;
   }
 
-  .io-period {
-    grid-column: 1;
-  }
-
-  @media (min-width: 1024px) {
-    .io-inputs { width: 100%; max-width: 48rem; margin-inline: auto; }
-  }
-
-  .io-control-row {
-    display: grid;
-    min-width: 0;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 0.5rem;
-  }
+  .io-intake { grid-template-columns: 7rem minmax(0, 1fr); }
+  .io-result-row { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; }
 
   @media (min-width: 640px) {
-    .io-inputs {
-      grid-template-columns: minmax(8rem, 0.8fr) repeat(2, minmax(0, 1fr)) auto;
-      gap: 12px;
-    }
-
-    .io-period {
-      grid-column: auto;
-    }
-
-    .io-mode { grid-column: 4; }
+    .io-inputs { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr); gap: 12px; }
+    .io-result-row { grid-template-columns: 12rem auto; justify-content: start; gap: 12px; }
   }
 </style>

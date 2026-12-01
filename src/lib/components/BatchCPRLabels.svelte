@@ -179,7 +179,7 @@
 
 <section class="ui-tool-stack" aria-label="Batch CPR Labels">
   <header class="flex flex-col gap-1">
-    <div class="ui-section-title">Batch CPR Labels</div>
+    <h2 class="ui-section-title">Batch CPR labels</h2>
     <p class="m-0 ui-meta">
       Enter patient details row by row. A fresh row appears automatically so you can stay on the keyboard.
     </p>
@@ -188,9 +188,9 @@
   <div class="ui-card ui-tool-stack ui-card-padding">
     <div class="batch-inputs grid gap-2">
       <div class="hidden sm:grid grid-cols-[2fr_1fr_1fr] gap-3 ui-label">
-        <span>Patient Name</span>
-        <span>Species</span>
-        <span>Weight <span class="normal-case">(kg)</span></span>
+        <span class="ui-field-caption">Patient name</span>
+        <span class="ui-field-caption">Species</span>
+        <span class="ui-field-caption">Weight</span>
       </div>
 
       <div class="grid gap-2">
@@ -232,21 +232,24 @@
             </label>
 
             <label class="ui-field">
-            <span class="ui-label sm:sr-only">Weight <span class="normal-case">(kg)</span></span>
-            <input
-              class="field-control"
-              type="number"
-              aria-label={`Patient ${index + 1} weight (kg)`}
-              min="0"
-              step="0.1"
-              inputmode="decimal"
-              placeholder="0.0"
-              data-row={index}
-              data-field={2}
-              value={row.weight}
-              on:input={(event) => updateRow(index, 'weight', event.currentTarget.value)}
-              on:keydown={(event) => handleKeyNav(event, index, 2)}
-            />
+              <span class="ui-label sm:sr-only">Weight</span>
+              <span class="ui-quantity">
+                <input
+                  class="field-control"
+                  type="number"
+                  aria-label={`Patient ${index + 1} weight (kg)`}
+                  min="0"
+                  step="0.1"
+                  inputmode="decimal"
+                  placeholder="0.0"
+                  data-row={index}
+                  data-field={2}
+                  value={row.weight}
+                  on:input={(event) => updateRow(index, 'weight', event.currentTarget.value)}
+                  on:keydown={(event) => handleKeyNav(event, index, 2)}
+                />
+                <span class="ui-unit" aria-hidden="true">kg</span>
+              </span>
             </label>
           </div>
         {/each}
@@ -254,7 +257,7 @@
     </div>
 
     <div class="text-center">
-      <button class="ui-button px-4 py-2 font-bold" on:click={printAll} disabled={!canPrint}>
+      <button class="ui-button" on:click={printAll} disabled={!canPrint}>
         Print all labels ({printablePatients.length})
       </button>
     </div>

@@ -174,16 +174,16 @@
   $: displayedPlans = customPlan ? [customPlan, ...plans] : plans;
 </script>
 
-<section class="ui-tool-stack text-slate-200" aria-label="Food calculator">
+<section class="ui-tool-stack text-body" aria-label="Food calculator">
   <div class="ui-card min-w-0 overflow-hidden">
     <div class="food-setup ui-card-padding">
       <div class="ui-inputs-four grid grid-cols-2 items-end gap-2 sm:gap-3 md:grid-cols-4">
-        <div class="grid min-w-0 gap-1.5">
-          <div class="ui-label" id="food-species-label">Species</div>
+        <div class="ui-field">
+          <div class="ui-label">Species</div>
           <SegmentedToggle label="Species" first="Dog" second="Cat" secondSelected={selectedSpecies === 'cat'} onToggle={cat => selectSpecies(cat ? 'cat' : 'dog')} />
         </div>
 
-        <label class="grid gap-1.5">
+        <label class="ui-field">
           <span class="ui-label">RER factor</span>
           <input
             class="field-control"
@@ -196,36 +196,43 @@
           />
         </label>
 
-        <label class="grid gap-1.5">
-          <span class="ui-label">Interval (hours)</span>
-          <input
-            class="field-control"
-            type="number"
-            min="0"
-            step="0.25"
-            bind:value={intervalHours}
-            inputmode="decimal"
-            placeholder="e.g., 6"
-          />
+        <label class="ui-field">
+          <span class="ui-label">Interval</span>
+          <span class="ui-quantity">
+            <input
+              class="field-control"
+              type="number"
+              min="0"
+              step="0.25"
+              bind:value={intervalHours}
+              inputmode="decimal"
+              aria-label="Interval (hours)"
+              placeholder="e.g., 6"
+            />
+            <span class="ui-unit">hr</span>
+          </span>
         </label>
 
-        <label class="grid min-w-0 gap-1.5">
-          <span class="ui-label">Custom food <span class="normal-case">(kcal/can)</span></span>
-          <input
-            class="field-control"
-            type="number"
-            min="0"
-            step="1"
-            bind:value={customKcalPerCan}
-            inputmode="decimal"
-            aria-label="Custom kcal/can"
-            placeholder="Optional"
-          />
+        <label class="ui-field">
+          <span class="ui-label">Custom food</span>
+          <span class="ui-quantity">
+            <input
+              class="field-control"
+              type="number"
+              min="0"
+              step="1"
+              bind:value={customKcalPerCan}
+              inputmode="decimal"
+              aria-label="Custom food (kcal/can)"
+              placeholder="Optional"
+            />
+            <span class="ui-unit">kcal/can</span>
+          </span>
         </label>
       </div>
 
       {#if issues.length}
-        <div class="mt-2 ui-alert border-amber-300/30 bg-amber-950/40 text-amber-100 sm:mt-3">
+        <div class="mt-2 ui-alert ui-alert-warning sm:mt-3" role="alert">
           {#each issues as issue}
             <div>{issue}</div>
           {/each}
@@ -234,14 +241,14 @@
 
       {#if firstPlan}
         <p class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm sm:mt-3" aria-label="Feeding target">
-          <span><span class="font-bold">Target</span> {fmtWhole(firstPlan.targetKcalPerDay)} kcal/day</span>
-          <span>{fmtWhole(firstPlan.kcalPerInterval)} kcal every {intervalHoursValue} hr</span>
+          <span><span class="ui-label">Target</span> <strong class="ui-row-value">{fmtWhole(firstPlan.targetKcalPerDay)}</strong> <span class="ui-unit">kcal/day</span></span>
+          <span><strong class="ui-row-value">{fmtWhole(firstPlan.kcalPerInterval)}</strong> <span class="ui-unit">kcal</span> every {intervalHoursValue} hr</span>
         </p>
       {/if}
 
       <p role="status" aria-live="polite" class:sr-only={!fallbackNote} class:mt-2={!!fallbackNote} class="ui-meta">{copyMessage}</p>
       {#if fallbackNote}
-        <label class="mt-2 grid gap-1.5">
+        <label class="ui-field mt-2">
           <span class="ui-label">Feeding note</span>
           <textarea
             class="field-control food-note"
@@ -258,17 +265,21 @@
       <table class="food-table w-full table-fixed border-t ui-rule text-left text-sm" aria-label="Food portions">
         <colgroup>
           <col class="food-name-column" />
+          <col class="hidden xl:table-column" />
+          <col class="hidden xl:table-column" />
           <col class="food-portion-column" />
           <col class="hidden md:table-column" />
           <col class="hidden md:table-column" />
           <col class="food-copy-column" />
         </colgroup>
-        <thead class="bg-surface-sunken">
+        <thead class="border-b ui-rule bg-surface-sunken">
           <tr>
             <th scope="col" class="ui-label">Food</th>
-            <th scope="col" class="food-portion-cell ui-label">Per feeding</th>
-            <th scope="col" class="ui-label hidden md:table-cell">Exact <span class="normal-case">(cans)</span></th>
-            <th scope="col" class="ui-label hidden md:table-cell"><span class="normal-case">kcal/feed</span></th>
+            <th scope="col" class="ui-label hidden text-right xl:table-cell">Can size</th>
+            <th scope="col" class="ui-label hidden text-right xl:table-cell">kcal/can</th>
+            <th scope="col" class="food-portion-cell ui-label md:text-right">Per feeding</th>
+            <th scope="col" class="ui-label hidden text-right md:table-cell">Exact <span class="ui-unit">(cans)</span></th>
+            <th scope="col" class="ui-label hidden text-right md:table-cell">kcal/feed</th>
             <th scope="col" class="food-copy-cell ui-label"><span class="md:sr-only">Note</span></th>
           </tr>
         </thead>
@@ -276,22 +287,24 @@
           {#each displayedPlans as plan (plan.food.id)}
             <tr>
               <th scope="row" class="font-normal">
-                <div class="break-words font-semibold leading-snug text-slate-100">{plan.food.id === 'custom' ? 'Custom food' : plan.food.name}</div>
-                <div class="mt-0.5 ui-meta-compact tabular-nums">
+                <div class="break-words font-semibold leading-snug text-foreground">{plan.food.id === 'custom' ? 'Custom food' : plan.food.name}</div>
+                <div class="mt-0.5 ui-meta-compact tabular-nums xl:hidden">
                   {#if plan.food.canSize}{plan.food.canSize} · {/if}{fmtWhole(plan.food.kcalPerCan)} kcal/can
                 </div>
               </th>
-              <td class="food-portion-cell">
+              <td class="hidden text-right tabular-nums xl:table-cell">{plan.food.canSize || '—'}</td>
+              <td class="hidden text-right tabular-nums xl:table-cell">{fmtWhole(plan.food.kcalPerCan)}</td>
+              <td class="food-portion-cell md:text-right">
                 <div class="ui-row-value leading-snug">{formatCanPortion(plan.roundedCansPerInterval)}</div>
-                <div class="mt-1 ui-meta-compact tabular-nums md:hidden">{fmt(plan.exactCansPerInterval, 2)} exact</div>
-                <div class="mt-1 ui-meta-compact tabular-nums md:hidden">{fmtWhole(plan.roundedKcalPerInterval)} kcal/feed</div>
+                <div class="mt-0.5 ui-meta-compact tabular-nums md:hidden">{fmt(plan.exactCansPerInterval, 2)} exact</div>
+                <div class="mt-0.5 ui-meta-compact tabular-nums md:hidden">{fmtWhole(plan.roundedKcalPerInterval)} kcal/feed</div>
               </td>
-              <td class="hidden tabular-nums md:table-cell">{fmt(plan.exactCansPerInterval, 2)}</td>
-              <td class="hidden tabular-nums md:table-cell">{fmtWhole(plan.roundedKcalPerInterval)}</td>
+              <td class="hidden text-right tabular-nums md:table-cell">{fmt(plan.exactCansPerInterval, 2)}</td>
+              <td class="hidden text-right tabular-nums md:table-cell">{fmtWhole(plan.roundedKcalPerInterval)}</td>
               <td class="food-copy-cell">
                 <button
                   type="button"
-                  class="ui-button ui-action-quiet food-copy-button min-w-9 whitespace-nowrap px-2"
+                  class="ui-button ui-button-compact ui-action-quiet min-w-11 whitespace-nowrap"
                   aria-label={`Copy note for ${plan.food.id === 'custom' ? 'custom food' : plan.food.name}`}
                   title={copiedFoodId === plan.food.id ? 'Copied feeding note' : 'Copy feeding note'}
                   disabled={copyingFoodId !== null}
@@ -321,18 +334,11 @@
     .food-setup { max-width: 51.5rem; margin-inline: auto; }
   }
   .food-note { min-height: 64px; resize: vertical; }
-  .food-copy-button { min-width: 44px; }
 
   .food-table th,
   .food-table td {
     padding: 0.5rem 0.625rem;
     vertical-align: top;
-  }
-
-  .food-table thead th {
-    padding-top: 0.625rem;
-    padding-bottom: 0.625rem;
-    line-height: 1.25;
   }
 
   .food-name-column {
@@ -360,8 +366,6 @@
 
   @media (min-width: 768px) {
     .food-note { min-height: 54px; height: 54px; }
-    .food-copy-button { min-height: 28px; padding-block: 2px; font-size: 12px; }
-    .food-table .ui-meta-compact { line-height: 1.1; }
 
     .food-table th,
     .food-table td {
@@ -372,8 +376,7 @@
 
     .food-table tbody th,
     .food-table tbody td {
-      padding-top: 3px;
-      padding-bottom: 3px;
+      padding-block: 4px;
     }
 
     .food-table .food-portion-cell {
@@ -398,5 +401,12 @@
       padding-left: 0.75rem;
       text-align: right;
     }
+  }
+
+  @media (min-width: 80rem) {
+    .food-name-column { width: 38%; }
+    .food-portion-column { width: 12%; }
+    .food-copy-column { width: 6.75rem; }
+    .food-table tbody :is(th, td) { padding-block: 3px; }
   }
 </style>
