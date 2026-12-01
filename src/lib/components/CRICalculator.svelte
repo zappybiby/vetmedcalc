@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ToolDisclosure from './ToolDisclosure.svelte';
+  import CRIWalkthrough from './CRIWalkthrough.svelte';
   import { onDestroy } from 'svelte';
   import { normalizeConcToMgPerMl, type DoseUnit } from '../helpers/doseMapping';
   import { roundToIncrement } from '../helpers/criRounding';
@@ -10,7 +10,6 @@
   import type { MedicationDef } from '@defs';
   import { buildCriLabel, CRI_LABEL_PRINT_STYLES, renderCriLabelMarkup } from '../labels/criLabel';
 
-  type MathToken = { kind: 'num' | 'op' | 'text'; text: string };
   type SummaryCard = { label: string; value: string; secondary?: string };
 
   let p: Patient = { weightKg: null, species: '', name: '' };
@@ -130,31 +129,6 @@
     warn: 'border-amber-300/30 bg-amber-950/40 text-amber-100',
     info: 'border-sky-300/25 bg-sky-950/55 text-sky-100'
   };
-
-  function tokenizeMath(expr: string): MathToken[] {
-    const tokens: MathToken[] = [];
-    const re = /(-?\d+(?:\.\d+)?)|([=×÷→()+;])/g;
-    let lastIndex = 0;
-    let match: RegExpExecArray | null;
-
-    while ((match = re.exec(expr)) !== null) {
-      const idx = match.index;
-      if (idx > lastIndex) {
-        tokens.push({ kind: 'text', text: expr.slice(lastIndex, idx) });
-      }
-
-      if (match[1]) tokens.push({ kind: 'num', text: match[1] });
-      else if (match[2]) tokens.push({ kind: 'op', text: match[2] });
-
-      lastIndex = idx + match[0].length;
-    }
-
-    if (lastIndex < expr.length) {
-      tokens.push({ kind: 'text', text: expr.slice(lastIndex) });
-    }
-
-    return tokens;
-  }
 
   function printCriLabel(): void {
     if (!vm || !med) return;
@@ -371,32 +345,7 @@
       </div>
     </article>
 
-    <ToolDisclosure title="Step-By-Step calculations">
-      <div>
-        <div class="grid gap-2">
-          {#each vm.stepByStep.rows as row}
-            <div class="cri-calculation-step ui-inset grid gap-1.5 px-2.5 py-2 sm:px-3 lg:grid-cols-[168px_minmax(0,1fr)] lg:items-center lg:gap-3 lg:py-1.5">
-              <div class="text-[12px] font-semibold leading-snug text-slate-200">{row.label}</div>
-
-              <div class="ui-formula">
-                <span class="whitespace-pre-wrap break-words">
-                  {#each tokenizeMath(row.math) as t}
-                    <span class={t.kind === 'num'
-                      ? 'font-semibold text-slate-100'
-                      : t.kind === 'op'
-                        ? 'text-slate-400'
-                        : 'text-slate-200'}
-                    >
-                      {t.text}
-                    </span>
-                  {/each}
-                </span>
-              </div>
-            </div>
-          {/each}
-        </div>
-      </div>
-    </ToolDisclosure>
+    <CRIWalkthrough rows={vm.stepByStep.rows} />
   {/if}
 </section>
 
@@ -650,8 +599,6 @@
     }
     .cri-preparation-stat .ui-result-value { font-size: 15px; font-weight: 600; }
     .cri-preparation-stat .ui-meta { grid-column: 1; }
-    .cri-calculation-step { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 4px 0 8px; }
-    .cri-calculation-step + .cri-calculation-step { border-top: 1px solid var(--ui-result-divider); padding-top: 12px; }
   }
 
   @media (pointer: coarse) {

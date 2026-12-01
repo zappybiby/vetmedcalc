@@ -1,6 +1,8 @@
 <script lang="ts">
   import SegmentedToggle from './SegmentedToggle.svelte';
-  import ToolDisclosure from './ToolDisclosure.svelte';
+  import CRIWalkthrough from './CRIWalkthrough.svelte';
+  import { bagSteps } from '../viewmodels/criWalkthrough';
+  import { unitConstant } from '../helpers/doseMapping';
   import { tick } from 'svelte';
   import { patient } from '../stores/patient';
   import { CUSTOM_MEDICATION_ID, MEDICATIONS, getDefaultMedicationDoseUnit } from '@defs';
@@ -31,9 +33,6 @@
   const positive = (value: Input | null): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
   const fmt = (value: number, digits = 3) => value !== 0 && Math.abs(value) < 0.001 ? Number(value.toPrecision(3)).toString() : Number(value.toFixed(digits)).toString();
   const volume = (value: number) => value > 0 && value < 0.000001 ? value.toPrecision(3) : fmt(value, 6);
-  const calculationNumber = (value: number) => Math.abs(value) < 1
-    ? Number(value.toPrecision(3)).toString()
-    : fmt(value, 2);
 
   function formatBagConcentration(mgPerMl: number): string {
     const useMicrograms = mgPerMl < 0.1;
@@ -50,24 +49,6 @@
   function selectDrug(drug: Drug) {
     drug.unit = getDefaultMedicationDoseUnit(drug.id);
     drugs = drugs;
-  }
-  function factor(unit: DoseUnit): number {
-    switch (unit) {
-      case 'mg/kg/day': return 1 / 24;
-      case 'mg/kg/min': return 60;
-      case 'mcg/kg/hr': return 1 / 1000;
-      case 'mcg/kg/min': return 60 / 1000;
-      default: return 1;
-    }
-  }
-  function conversion(unit: DoseUnit): string {
-    switch (unit) {
-      case 'mg/kg/day': return ' ÷ 24';
-      case 'mg/kg/min': return ' × 60';
-      case 'mcg/kg/hr': return ' ÷ 1000';
-      case 'mcg/kg/min': return ' × 60 ÷ 1000';
-      default: return '';
-    }
   }
   $: sharedReady = positive($patient.weightKg) && positive(bagVolumeMl)
     && positive(mode === 'duration' ? duration : rate);
@@ -96,19 +77,26 @@
   }
   $: outcome = ready ? optimizeDrugBag({
     weightKg: $patient.weightKg!, bagMl: Number(bagVolumeMl), increment: rateIncrement,
-    drugs: activeInputs.map(result => ({ doseMgKgHr: Number(result.drug.dose) * factor(result.drug.unit), concentrationMgMl: Number(result.concentration) })),
+    drugs: activeInputs.map(result => ({ doseMgKgHr: Number(result.drug.dose) * unitConstant(result.drug.unit), concentrationMgMl: Number(result.concentration) })),
     ...(mode === 'duration'
       ? { mode: 'duration' as const, durationHr: Number(duration) }
       : { mode: 'rate' as const, rateMlHr: Number(rate) }),
   }) : null;
   $: plan = outcome?.plan;
-  $: active = plan ? activeInputs.map((result, index) => ({ ...result, ...plan!.drugs[index], delivered: plan!.drugs[index].deliveredMgKgHr / factor(result.drug.unit) })) : [];
+  $: active = plan ? activeInputs.map((result, index) => ({ ...result, ...plan!.drugs[index], delivered: plan!.drugs[index].deliveredMgKgHr / unitConstant(result.drug.unit) })) : [];
   $: pumpRate = plan?.rate;
   $: runtime = plan?.hours;
   $: totalDraw = plan?.totalDraw ?? 0;
   // Syringe increments can leave floating-point noise at a whole-mL boundary.
   // Only removal is rounded up; calculations continue to use nominal bag volume.
   $: removalVolume = Math.ceil(Number(totalDraw.toFixed(8)));
+  $: steps = plan ? bagSteps(plan, {
+    volume: Number(bagVolumeMl), weight: Number($patient.weightKg), increment: rateIncrement, removed: removalVolume,
+    targetRate: mode === 'rate' ? Number(rate) : undefined, duration: mode === 'duration' ? Number(duration) : undefined,
+  }, active.map(d => ({
+    name: d.name, dose: Number(d.drug.dose), unit: d.drug.unit, stock: Number(d.concentration),
+    deliveredText: fmt(d.delivered) + ' ' + d.drug.unit,
+  }))) : [];
   const deviation = (value: number) => `${value > 0 ? '+' : ''}${fmt(value, 1)}%`;
 </script>
 
@@ -243,27 +231,7 @@
   {/if}
 
   {#if plan}
-  <div class="calculation-column">
-    <ToolDisclosure title="Step-By-Step calculations">
-      <div class="calculation-body">
-        <section class="calculation-step ui-inset">
-          <h4 class="text-xs font-semibold text-slate-200">1. Pump rate &amp; duration</h4>
-          <div class="ui-formula">{#if mode === 'duration'}Target {duration} hr → {:else if rate !== pumpRate}{rate} → {/if}<strong>{fmt(pumpRate!, 1)} mL/hr</strong> · {bagVolumeMl} ÷ {fmt(pumpRate!, 1)} = <strong>{fmt(runtime!, 2)} hr</strong></div>
-        </section>
-          {#each active as result, index}
-            <section class="calculation-step ui-inset">
-              <h4 class="text-xs font-semibold text-slate-200">{index + 2}. {result.name}</h4>
-              <div class="ui-formula">{result.drug.dose} {result.drug.unit} × {$patient.weightKg} kg × {fmt(runtime!, 2)} hr{conversion(result.drug.unit)} = <strong>{calculationNumber(result.amount!)} mg</strong></div>
-              <div class="ui-formula">{calculationNumber(result.amount!)} mg ÷ {calculationNumber(Number(result.concentration))} mg/mL = {calculationNumber(result.rawDraw!)} mL → <strong>{volume(result.draw!)} mL</strong></div>
-            </section>
-          {/each}
-        <section class="calculation-step ui-inset">
-          <h4 class="text-xs font-semibold text-slate-200">{active.length + 2}. Prepare bag</h4>
-          <div class="ui-formula">{active.map(result => `${result.name} ${volume(result.draw!)} mL`).join(' + ')} = <strong>{volume(totalDraw)} mL</strong> total medication</div>
-        </section>
-      </div>
-    </ToolDisclosure>
-  </div>
+    <CRIWalkthrough rows={steps} />
   {/if}
   </div>
 </section>
@@ -360,13 +328,7 @@
   .dose-deviation { color: var(--ui-text-200); font-size: 12px; white-space: normal; }
   .draw-volume { text-align: right; }
   .draw-amount { font-size: 18px; }
-  .calculation-body { display: grid; gap: 8px; }
-  .calculation-step { display: grid; gap: 6px; min-width: 0; padding: 10px; }
-  .calculation-step h4 { margin: 0; }
   .large-error { font-weight: 700; color: var(--ui-text-100); }
-  @media (min-width: 1024px) {
-    .calculation-body { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  }
   @media (max-width: 767px) {
     .bag-settings-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .output-column.awaiting-calculation { display: none; }
