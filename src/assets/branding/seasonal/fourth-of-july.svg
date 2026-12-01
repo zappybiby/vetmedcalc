@@ -7,11 +7,11 @@
       <path stroke="#dd5265" d="M-5 0H5M0-5V5"/>
     </g>
   </defs>
-  <use href="#star" color="#e36273" transform="translate(534 123) rotate(-12) scale(.68)"/>
-  <use href="#firework" color="#619ad2" transform="translate(678 77)"/>
-  <use href="#firework" color="#c64462" transform="translate(1042 90) rotate(18) scale(.93)"/>
-  <use href="#star" color="#6cabe3" transform="translate(1148 132) rotate(15) scale(.67)"/>
-  <g transform="translate(822 -27) scale(4)">
+  <use id="decoration-1" href="#star" color="#e36273" transform="translate(534 123) rotate(-12) scale(.68)"/>
+  <use id="decoration-2" href="#firework" color="#619ad2" transform="translate(678 77)"/>
+  <use id="decoration-3" href="#firework" color="#c64462" transform="translate(1042 90) rotate(18) scale(.93)"/>
+  <use id="decoration-4" href="#star" color="#6cabe3" transform="translate(1148 132) rotate(15) scale(.67)"/>
+  <g id="headwear" transform="translate(822 -27) scale(4)">
     <path fill="#365b81" stroke="#2a374e" stroke-width="1.15" stroke-linejoin="round"
       d="M9 0h13v1h3v2h-1v3h-1v2h-1v3h-1v3h-1v2h2v1h3v2h-2v1h-5v1h-5v1H5v-1H2v-1H0v-2h3v-1h2v-3h1v-3h1V8h1V5h1Z"/>
     <path fill="#fff0de" d="M10 1h12v1h2v2h-1v3h-1v3h-1v3H6v-2h1V8h1V5h1V3h1Z"/>

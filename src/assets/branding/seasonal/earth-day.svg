@@ -13,11 +13,11 @@
       <path fill="none" stroke="#438152" stroke-width="3.5" d="M3 12V2l-17-12M3 3l14-12"/>
     </g>
   </defs>
-  <use href="#sprout" transform="translate(534 123) rotate(-12) scale(.79)"/>
-  <use href="#globe" transform="translate(678 77)"/>
-  <use href="#globe" transform="translate(1042 90) rotate(14) scale(.93)"/>
-  <use href="#sprout" transform="translate(1148 132) rotate(17) scale(.77)"/>
-  <g transform="translate(821 -17) scale(4)">
+  <use id="decoration-1" href="#sprout" transform="translate(534 123) rotate(-12) scale(.79)"/>
+  <use id="decoration-2" href="#globe" transform="translate(678 77)"/>
+  <use id="decoration-3" href="#globe" transform="translate(1042 90) rotate(14) scale(.93)"/>
+  <use id="decoration-4" href="#sprout" transform="translate(1148 132) rotate(17) scale(.77)"/>
+  <g id="headwear" transform="translate(821 -17) scale(4)">
     <path fill="#64885a" stroke="#2c453a" stroke-width="1" stroke-linejoin="round"
       d="M4 11h2V9h3V8h6V7h4v1h2v2h2v2h1v3h1v2h-3v1h-9v1H3v-1H1v-2h1v-2h1v-2h1Z"/>
     <path fill="#9dbb7e" d="M7 10h3V9h8v1h3v3h-7v1H5v-2h2Z"/>

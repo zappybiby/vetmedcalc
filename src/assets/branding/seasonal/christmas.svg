@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 -48 1208 404" color="#a0ddf7">
+  <defs>
+    <path id="snowflake" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="square" stroke-linejoin="round"
+      d="M0-24v48M-24 0h48M-7-21l7 7 7-7M-7 21l7-7 7 7M-21-7l7 7-7 7M21-7l-7 7 7 7"/>
+    <path id="small-snowflake" fill="none" stroke="currentColor" stroke-width="6" stroke-linecap="square"
+      d="M0-15v30M-15 0h30M-8-8 8 8M8-8-8 8"/>
+  </defs>
+  <use id="decoration-1" href="#small-snowflake" x="534" y="123"/>
+  <use id="decoration-2" href="#snowflake" x="678" y="77"/>
+  <use id="decoration-3" href="#snowflake" x="1042" y="90"/>
+  <use id="decoration-4" href="#small-snowflake" x="1148" y="132"/>
+  <g id="headwear" transform="translate(790 -43) scale(7) rotate(-7 12 13)">
+    <path fill="#812936" d="M7 2h6v1h2v1h2v2h1v2h1v4H5V9h1V6H5v1H4v3H0V7h1V5h1V4h2V3h3Z"/>
+    <path fill="#d83d4c" d="M7 3h6v1h2v1h1v2h1v3H6V8h1V6H5v1H3v2H1V7h1V5h2V4h3Z"/>
+    <path fill="#f36266" d="M7 3h5v1H8v1H5v1H3V5h1V4h3Z"/>
+    <path fill="#7e879c" d="M6 10h12v1h1v3h-1v1H6v-1H5v-3h1ZM0 8h3v1h1v3H3v1H0v-1h-1V9h1Z"/>
+    <path fill="#f8faff" d="M6 11h12v3H6ZM0 9h3v3H0Z"/>
+  </g>
+</svg>

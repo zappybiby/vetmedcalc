@@ -14,11 +14,11 @@
       <path fill="#71b189" d="M-13 21h26v5h-26Z"/>
     </g>
   </defs>
-  <use href="#football" transform="translate(534 123) rotate(-26) scale(.82)"/>
-  <use href="#goalpost" transform="translate(678 77)"/>
-  <use href="#goalpost" transform="translate(1042 90) rotate(10) scale(.9)"/>
-  <use href="#football" transform="translate(1148 132) rotate(26) scale(.8)"/>
-  <g transform="translate(783 -16) scale(4)">
+  <use id="decoration-1" href="#football" transform="translate(534 123) rotate(-26) scale(.82)"/>
+  <use id="decoration-2" href="#goalpost" transform="translate(678 77)"/>
+  <use id="decoration-3" href="#goalpost" transform="translate(1042 90) rotate(10) scale(.9)"/>
+  <use id="decoration-4" href="#football" transform="translate(1148 132) rotate(26) scale(.8)"/>
+  <g id="headwear" transform="translate(783 -16) scale(4)">
     <path fill="#38536f" stroke="#263446" stroke-width="1.15" stroke-linejoin="round"
       d="M9 0h10v1h3v1h3v2h2v3h1v4h-1v2h-2v2h-3v2h-3v2h-4v2H6v-1H4v-3H2v-4H1V9h1V6h1V4h2V2h2V1h2Z"/>
     <path fill="#7293ab" d="M9 1h8v1h-5v1H8v2H6v3H4V5h2V3h3Z"/>

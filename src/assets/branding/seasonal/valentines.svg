@@ -7,11 +7,11 @@
       <path fill="#ffe0eb" d="M-19-12h5v-3h6v5h-6v6h-5Z"/>
     </g>
   </defs>
-  <use href="#heart" color="#ed83ac" transform="translate(534 123) rotate(-16) scale(.79)"/>
-  <use href="#heart" color="#eb517d" transform="translate(678 77) rotate(13)"/>
-  <use href="#heart" color="#ee6585" transform="translate(1052 90) rotate(-12)"/>
-  <use href="#heart" color="#f091b2" transform="translate(1148 132) rotate(16) scale(.75)"/>
-  <g transform="translate(819 -23) scale(4)">
+  <use id="decoration-1" href="#heart" color="#ed83ac" transform="translate(534 123) rotate(-16) scale(.79)"/>
+  <use id="decoration-2" href="#heart" color="#eb517d" transform="translate(678 77) rotate(13)"/>
+  <use id="decoration-3" href="#heart" color="#ee6585" transform="translate(1052 90) rotate(-12)"/>
+  <use id="decoration-4" href="#heart" color="#f091b2" transform="translate(1148 132) rotate(16) scale(.75)"/>
+  <g id="headwear" transform="translate(819 -23) scale(4)">
     <path fill="none" stroke="#96415c" stroke-width="1.5"
       d="M6.5 7v3H8v4h1.5v2M18 5.5v4h-1.5v4"/>
     <path fill="#913f59" stroke="#512841" stroke-width="1" stroke-linejoin="round"
