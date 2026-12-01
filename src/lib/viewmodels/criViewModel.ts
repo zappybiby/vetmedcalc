@@ -6,8 +6,7 @@ import { formatCriValue as fmt, maxPumpRateForFluidLimit, roundPumpRate, roundTo
 
 export type VMAlert = { severity: 'warn' | 'info'; message: string };
 
-export type DrawCard = {
-  kind: 'stock' | 'diluent';
+export type DrawCard = ({ kind: 'stock'; massMg: number } | { kind: 'diluent' }) & {
   title: string;
   volumeMl: number;
   volumeText: string; // e.g. "12.30 mL"
@@ -25,6 +24,9 @@ export type ResultCard = {
   pumpRateMlPerHr: number;
   pumpRateText: string;
   deliveredDoseText: string;
+  deliveredMgPerHrText: string;
+  deliveredMgPerKgHrText: string;
+  fluidMlKgDayText: string;
   doseNoteText?: string;
   runtimeText: string;
   runtimeNoteText?: string;
@@ -115,7 +117,9 @@ function optionalNumber(value: number | '' | undefined) {
 
 function buildResultCard(volume: number, concentration: number, pumpRate: number, params: BuildParams): ResultCard {
   const weightKg = Number(params.p.weightKg);
-  const actualDose = convertMgPerKgHr(concentration * pumpRate / weightKg, params.doseUnit);
+  const mgPerHr = concentration * pumpRate;
+  const mgPerKgHr = mgPerHr / weightKg;
+  const actualDose = convertMgPerKgHr(mgPerKgHr, params.doseUnit);
   const deliveredDoseText = `${fmt(actualDose, 3)} ${params.doseUnit}`;
   const prescribedDoseText = `${fmt(Number(params.desiredDose), 3)} ${params.doseUnit}`;
   const runtime = volume / pumpRate;
@@ -132,6 +136,9 @@ function buildResultCard(volume: number, concentration: number, pumpRate: number
     pumpRateMlPerHr: pumpRate,
     pumpRateText: `${pumpRate.toFixed(2)} mL/hr`,
     deliveredDoseText,
+    deliveredMgPerHrText: `${fmt(mgPerHr, 3)} mg/hr`,
+    deliveredMgPerKgHrText: `${fmt(mgPerKgHr, 3)} mg/kg/hr`,
+    fluidMlKgDayText: `${fmt(pumpRate * 24 / weightKg)} mL/kg/day`,
     doseNoteText: deliveredDoseText !== prescribedDoseText ? `target ${prescribedDoseText}` : undefined,
     runtimeText: `${fmt(runtime)} hr`,
     runtimeNoteText: Math.abs(delta) >= 0.05 ? `target ${fmt(duration)} hr · ${delta >= 0 ? '+' : ''}${fmt(delta)} hr` : undefined,
@@ -139,8 +146,7 @@ function buildResultCard(volume: number, concentration: number, pumpRate: number
 }
 
 function deliverySteps(result: ResultCard, weightKg: number, unit: DoseUnit): StepRow[] {
-  const mgPerKgHr = result.finalConcentrationMgPerMl * result.pumpRateMlPerHr / weightKg;
-  const dose = unit === 'mg/kg/hr' ? result.deliveredDoseText : `${fmt(mgPerKgHr, 3)} mg/kg/hr (= ${result.deliveredDoseText})`;
+  const dose = unit === 'mg/kg/hr' ? result.deliveredDoseText : `${result.deliveredMgPerKgHrText} (= ${result.deliveredDoseText})`;
   const rows = [{
     label: 'Delivered dose',
     math: `Dose = (C_final × r) ÷ W = (${concise(result.finalConcentrationMgPerMl)} mg/mL × ${result.pumpRateText}) ÷ ${fmt(weightKg)} kg = ${dose}`,
@@ -189,6 +195,7 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
       kind: 'stock',
       title: 'Stock to Draw Up',
       volumeMl: drawVol,
+      massMg: drawVol * stock,
       volumeText: `${fmt(drawVol, 2)} mL`,
       syringeText,
       tickText: syringeHasIncrementInfo ? undefined : `${syr.incrementMl} mL increment`,
@@ -271,7 +278,7 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
   const resultCard = buildResultCard(plan.finalTotalVolumeMl, plan.chosenConcentrationMgPerMl, pumpRate, params);
   if (maxPumpSetting !== undefined) {
     const limitDose = convertMgPerKgHr(plan.chosenConcentrationMgPerMl * maxPumpSetting / weightKg, doseUnit);
-    alerts.push({ severity: 'info', message: `This CRI contributes ${concise(pumpRate * 24 / weightKg)} mL/kg/day. The maximum setting of ${maxPumpSetting.toFixed(2)} mL/hr delivers ${fmt(limitDose, 3)} ${doseUnit}.` });
+    alerts.push({ severity: 'info', message: `This CRI contributes ${resultCard.fluidMlKgDayText}. The maximum setting of ${maxPumpSetting.toFixed(2)} mL/hr delivers ${fmt(limitDose, 3)} ${doseUnit}.` });
   }
   for (const msg of plan.warnings) {
     alerts.push({ severity: classifyWarning(msg), message: msg });
@@ -282,6 +289,7 @@ export function buildCRIViewModel(params: BuildParams): CRIViewModel | { error: 
       kind: 'stock',
       title: 'Stock to Draw Up',
       volumeMl: plan.snappedStockVolumeMl,
+      massMg: plan.snappedStockVolumeMl * stock,
       volumeText: `${fmt(plan.snappedStockVolumeMl, 2)} mL`,
       syringeText: plan.stockDraw.syringeLabel ?? `${plan.stockDraw.syringeSizeMl} cc`,
       fills: plan.stockDraw.fills > 1 ? plan.stockDraw.fills : undefined,

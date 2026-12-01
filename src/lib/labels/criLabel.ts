@@ -1,5 +1,5 @@
 import type { MedicationDef } from '@defs';
-import type { CRIViewModel, DrawCard } from '../viewmodels/criViewModel';
+import type { CRIViewModel } from '../viewmodels/criViewModel';
 import { formatCriValue } from '../helpers/criRounding';
 import { LABEL_PAGE_SIZE, LABEL_PRINT_GEOMETRY_STYLES } from './geometry';
 
@@ -103,10 +103,6 @@ function formatWeightKg(weightKg: number | null | undefined): string {
   return `${trimFixed(weightKg, 2)} kg`;
 }
 
-function findDrawCard(viewModel: CRIViewModel, kind: DrawCard['kind']): DrawCard | null {
-  return viewModel.drawCards.find((card) => card.kind === kind) ?? null;
-}
-
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
 }
@@ -125,9 +121,8 @@ export function formatCriLabelDateTime(date: Date): string {
 
 export function buildCriLabel(params: CRILabelParams): CRILabelComputed {
   const { medication, viewModel, patientWeightKg, generatedAt = new Date() } = params;
-  const stockDraw = findDrawCard(viewModel, 'stock');
-  const diluentDraw = findDrawCard(viewModel, 'diluent');
-  const stockMassMg = stockDraw ? stockDraw.volumeMl * concentrationMgPerMl(medication) : null;
+  const stockDraw = viewModel.drawCards.find(card => card.kind === 'stock');
+  const diluentDraw = viewModel.drawCards.find(card => card.kind === 'diluent');
 
   return {
     dateTimeText: formatCriLabelDateTime(generatedAt),
@@ -135,7 +130,7 @@ export function buildCriLabel(params: CRILabelParams): CRILabelComputed {
     drugText: medication.name,
     sourceConcentrationText: formatStockConcentration(medication),
     stockVolumeText: stockDraw?.volumeText ?? '--',
-    stockMassText: stockMassMg == null ? '--' : formatMassMg(stockMassMg),
+    stockMassText: stockDraw ? formatMassMg(stockDraw.massMg) : '--',
     diluentVolumeText: diluentDraw?.volumeText ?? null,
     finalConcentrationText: viewModel.resultCard.finalConcentrationText,
     deliveryDoseText: viewModel.resultCard.deliveredDoseText,

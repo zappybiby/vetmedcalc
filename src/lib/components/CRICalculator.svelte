@@ -1,7 +1,8 @@
 <script lang="ts">
   import ToolDisclosure from './ToolDisclosure.svelte';
   import { onDestroy } from 'svelte';
-  import type { DoseUnit } from '../helpers/doseMapping';
+  import { normalizeConcToMgPerMl, type DoseUnit } from '../helpers/doseMapping';
+  import { roundToIncrement } from '../helpers/criRounding';
   import { buildCRIViewModel, type CRIViewModel } from '../viewmodels/criViewModel';
   import { patient } from '../stores/patient';
   import type { Patient } from '../stores/patient';
@@ -10,7 +11,6 @@
   import { buildCriLabel, CRI_LABEL_PRINT_STYLES, renderCriLabelMarkup } from '../labels/criLabel';
 
   type MathToken = { kind: 'num' | 'op' | 'text'; text: string };
-  type PrepareLine = { label: string; value: string };
   type SummaryCard = { label: string; value: string; secondary?: string };
 
   let p: Patient = { weightKg: null, species: '', name: '' };
@@ -79,26 +79,16 @@
     if (shouldFlash) triggerUnitFlash();
   }
 
-  function concMgPerMl(m?: MedicationDef | null) {
-    if (!m) return null;
-    return m.concentration.units === 'mg/mL'
-      ? m.concentration.value
-      : m.concentration.value / 1000;
-  }
-
-  function formatConcDisplay(m?: MedicationDef | null): string {
-    if (!m) return '';
-    if (m.name.toLowerCase() === 'fentanyl') {
-      const mg = concMgPerMl(m) ?? 0;
-      const mcg = Math.round(mg * 1000);
-      return `${mcg} mcg/mL`;
+  function formatConcDisplay(m: MedicationDef): string {
+    if (m.id === 'fentanyl-50') {
+      return `${normalizeConcToMgPerMl(m.concentration) * 1000} mcg/mL`;
     }
     return `${m.concentration.value} ${m.concentration.units}`;
   }
 
-  function fmt(x: number | null | undefined, digits = 2) {
-    if (x == null || Number.isNaN(x)) return '—';
-    return Number(x).toFixed(digits);
+  function formatDrawMass(mg: number): string {
+    const rounded = roundToIncrement(mg, 0.01);
+    return mg > 0 && rounded === 0 ? '<0.01 mg' : `${rounded.toFixed(2)} mg`;
   }
 
   let vm: CRIViewModel | null = null;
@@ -116,24 +106,12 @@
   });
   $: vm = outcome && 'resultCard' in outcome ? outcome : null;
 
-  let prepareLines: PrepareLine[] = [];
-  $: prepareLines = vm
-    ? [
-        ...vm.drawCards.map((card) => ({
-          label: card.kind === 'diluent' ? 'Diluent' : 'Stock',
-          value: card.volumeText,
-        })),
-      ]
-    : [];
+  $: stockDraw = vm?.drawCards.find(card => card.kind === 'stock');
+  $: diluentDraw = vm?.drawCards.find(card => card.kind === 'diluent');
 
   let summaryCards: SummaryCard[] = [];
   $: summaryCards = vm
     ? [
-        {
-          label: 'Delivers',
-          value: vm.resultCard.deliveredDoseText,
-          secondary: vm.resultCard.doseNoteText,
-        },
         {
           label: 'Lasts',
           value: vm.resultCard.runtimeText,
@@ -145,12 +123,6 @@
         },
       ]
     : [];
-
-  let stockLine: PrepareLine | null = null;
-  $: stockLine = prepareLines.find((line) => line.label === 'Stock') ?? null;
-
-  let diluentLine: PrepareLine | null = null;
-  $: diluentLine = prepareLines.find((line) => line.label === 'Diluent') ?? null;
 
   const alertBase = 'ui-alert';
   const defaultAlert = 'border-slate-600/40 bg-surface-sunken text-slate-200';
@@ -349,27 +321,18 @@
         <div class="grid min-w-0 gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-center">
           <div class="min-w-0">
             <div class="ui-label-strong">Instruction</div>
-            <div class="mt-1.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-1 ui-instruction sm:gap-x-2 sm:gap-y-1.5">
-              <span class="flex min-w-0 flex-wrap items-baseline gap-x-1.5 sm:gap-x-2" class:w-full={!!diluentLine}>
-                <span>Draw up</span>
-                {#if stockLine}
-                  <span class="ui-statement-value whitespace-nowrap">{stockLine.value}</span>
-                  <span>of</span>
-                {/if}
-                <span class="min-w-0 break-words font-semibold text-slate-100">{med?.name ?? 'drug'}</span>
-              </span>
-              {#if diluentLine}
-                <span class="inline-flex items-baseline gap-x-1.5 whitespace-nowrap sm:gap-x-2">
-                  <span>+</span>
-                  <span class="ui-statement-value">{diluentLine.value}</span>
-                  <span>diluent</span>
+            {#if stockDraw && med}
+              <p class="ui-instruction mt-1">
+                <span class:block={!!diluentDraw}>
+                  Draw up <strong class="ui-statement-value mx-0.5"><span class="whitespace-nowrap">{stockDraw.volumeText}</span> <span class="whitespace-nowrap">({formatDrawMass(stockDraw.massMg)})</span></strong> of
+                  <strong class="inline-block max-w-full break-words font-semibold text-slate-100">{med.name} <span class="whitespace-nowrap">{formatConcDisplay(med)}</span></strong>
                 </span>
-              {/if}
-              <span class="inline-flex items-baseline gap-x-1.5 whitespace-nowrap sm:gap-x-2">
-                <span>and run at</span>
-                <span><span class="ui-statement-value">{vm.resultCard.pumpRateText}</span>.</span>
-              </span>
-            </div>
+                {#if diluentDraw}
+                  <span class="whitespace-nowrap">+ <strong class="ui-statement-value">{diluentDraw.volumeText}</strong> diluent</span>
+                {/if}
+                <span class="whitespace-nowrap">and run at <strong class="ui-statement-value">{vm.resultCard.pumpRateText}</strong>.</span>
+              </p>
+            {/if}
           </div>
 
           <button
@@ -383,13 +346,25 @@
         </div>
       </section>
 
-      <div class="grid gap-y-0 border-t ui-rule md:grid-cols-3">
-        {#each summaryCards as card, index}
-          <section class={`cri-summary-cell ui-card-padding grid min-w-0 grid-cols-[minmax(0,0.72fr)_minmax(0,1fr)] items-baseline gap-2 sm:block ${index > 0 ? 'border-t ui-rule md:border-t-0 md:border-l' : ''}`}>
+      <div class="cri-summary border-t ui-rule">
+        <section class="cri-summary-cell cri-delivery ui-card-padding">
+          <div class="ui-label-strong">Delivers</div>
+          <div class="ui-result-value mt-1.5">{vm.resultCard.deliveredDoseText}</div>
+          {#if vm.resultCard.doseNoteText}
+            <div class="ui-meta">{vm.resultCard.doseNoteText}</div>
+          {/if}
+          <div class="cri-delivery-details">
+            <span>{vm.resultCard.deliveredMgPerHrText}</span>
+            <strong>{vm.resultCard.deliveredMgPerKgHrText}</strong>
+            <div class="cri-fluid-delivery">Fluid {vm.resultCard.fluidMlKgDayText}</div>
+          </div>
+        </section>
+        {#each summaryCards as card}
+          <section class="cri-summary-cell cri-preparation-stat ui-card-padding">
             <div class="ui-label-strong">{card.label}</div>
-            <div class="ui-result-value text-right sm:mt-1.5 sm:text-left">{card.value}</div>
+            <div class="ui-result-value">{card.value}</div>
             {#if card.secondary}
-              <div class="ui-meta mt-1">{card.secondary}</div>
+              <div class="ui-meta">{card.secondary}</div>
             {/if}
           </section>
         {/each}
@@ -426,6 +401,43 @@
 </section>
 
 <style>
+  .cri-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cri-delivery { grid-row: span 2; }
+
+  .cri-delivery-details {
+    display: grid;
+    width: fit-content;
+    max-width: 100%;
+    gap: 2px;
+    margin-top: 5px;
+    color: var(--ui-text-300);
+    font-size: 13px;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cri-fluid-delivery {
+    border-top: 1px solid var(--ui-result-divider);
+    margin-top: 2px;
+    padding-top: 4px;
+  }
+
+  .cri-preparation-stat {
+    display: grid;
+    grid-template-columns: minmax(8rem, 0.8fr) minmax(0, 1.2fr);
+    align-content: center;
+    align-items: baseline;
+    gap: 2px 12px;
+    border-inline-start: 1px solid var(--ui-result-divider);
+  }
+  .cri-preparation-stat + .cri-preparation-stat { border-block-start: 1px solid var(--ui-result-divider); }
+  .cri-preparation-stat .ui-result-value { font-size: 18px; }
+  .cri-preparation-stat .ui-meta { grid-column: 2; }
+
   .cri-inputs {
     container-type: inline-size;
     --field-gap: 6px;
@@ -630,11 +642,14 @@
 
   @media (max-width: 767px) {
     .cri-inputs { --input-height: 40px; }
-    .cri-summary-cell { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; padding-block: 8px; }
-    .cri-summary-cell .ui-label-strong { font-size: 10px; white-space: nowrap; }
-    .cri-summary-cell .ui-result-value { font-size: 15px; font-weight: 600; text-align: right; }
-    .cri-summary-cell:first-child .ui-result-value { font-size: 18px; font-weight: 800; }
-    .cri-summary-cell .ui-meta { grid-column: 1 / -1; margin-top: 0; text-align: right; }
+    .cri-summary { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+    .cri-summary-cell .ui-label-strong { font-size: 11px; }
+    .cri-preparation-stat {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 4px;
+    }
+    .cri-preparation-stat .ui-result-value { font-size: 15px; font-weight: 600; }
+    .cri-preparation-stat .ui-meta { grid-column: 1; }
     .cri-calculation-step { border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 4px 0 8px; }
     .cri-calculation-step + .cri-calculation-step { border-top: 1px solid var(--ui-result-divider); padding-top: 12px; }
   }
