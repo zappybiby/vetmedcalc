@@ -28,3 +28,4 @@ AGENTS.md
 .codex
 test-results/
 playwright-report/
+style-audit/

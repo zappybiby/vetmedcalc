@@ -7,7 +7,10 @@
     "node": "^20.19.0 || >=22.12.0"
   },
   "scripts": {
+    "audit:styles": "node scripts/style-audit.mjs",
+    "pretest": "npm run test:cri && npm run build",
     "test:cri": "node --test tests/cri-rounding.mjs",
+    "test": "playwright test",
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
@@ -15,6 +18,7 @@
     "check:commit": "npm run check && npm run build"
   },
   "devDependencies": {
+    "@playwright/test": "1.59.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/forms": "^0.5.10",
     "@tailwindcss/vite": "^4.3.5",
