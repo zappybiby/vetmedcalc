@@ -132,6 +132,7 @@
         {
           label: 'Delivers',
           value: vm.resultCard.deliveredDoseText,
+          secondary: vm.resultCard.doseNoteText,
         },
         {
           label: 'Lasts',

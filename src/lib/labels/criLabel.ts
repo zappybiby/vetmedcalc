@@ -1,5 +1,6 @@
 import type { MedicationDef } from '@defs';
 import type { CRIViewModel, DrawCard } from '../viewmodels/criViewModel';
+import { formatCriValue } from '../helpers/criRounding';
 import { LABEL_PAGE_SIZE, LABEL_PRINT_GEOMETRY_STYLES } from './geometry';
 
 export type CRILabelComputed = {
@@ -62,8 +63,7 @@ function concentrationMgPerMl(medication: MedicationDef): number {
 }
 
 function trimFixed(value: number, decimals: number): string {
-  return value
-    .toFixed(decimals)
+  return formatCriValue(value, decimals)
     .replace(/(\.\d*?)0+$/, '$1')
     .replace(/\.$/, '');
 }

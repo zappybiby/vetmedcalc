@@ -1,4 +1,6 @@
 
+import { roundToIncrement } from './criRounding';
+
 type SearchParams = {
   S_mg_per_mL: number;            // stock mg/mL
   C_target: number;               // requested concentration (may be capped by S)
@@ -132,11 +134,8 @@ export function computeMixturePlan(input: MappingInput): MixturePlan {
   if (C_needed - S_mg_per_mL > 1e-9) {
     feasibleAtDesiredRate = false;
     C_target = S_mg_per_mL; // you can at most use stock as-is (no diluent)
-    const r_map = (unitConstant(doseUnit) * desiredDose * weightKg) / S_mg_per_mL;
-    warnings.push(
-      `Stock too weak to achieve mapping at ${desiredRateMlPerHr} mL/hr. ` +
-      `Use ${r_map.toFixed(3)} mL/hr ↔ ${desiredDose} ${doseUnit} instead, or get stronger stock.`
-    );
+    const idealRate = unitConstant(doseUnit) * desiredDose * weightKg / S_mg_per_mL;
+    warnings.push(`Stock too weak to deliver the prescribed dose at ${desiredRateMlPerHr.toFixed(2)} mL/hr. The rate required before pump rounding is ${Number(idealRate.toPrecision(6))} mL/hr.`);
   }
 
   // 4) Choose planning rate (for duration sizing)
@@ -357,7 +356,7 @@ export type MixturePlan = {
 
 // ---------- core helpers ----------
 
-function unitConstant(doseUnit: DoseUnit): number {
+export function unitConstant(doseUnit: DoseUnit): number {
   // Pump delivers mg/hr = (mg/mL * mL/hr).
   // Convert dose units to mg/hr·kg so that:
   //   C_needed = (U * D * W) / r_ref
@@ -383,7 +382,7 @@ function unitConstant(doseUnit: DoseUnit): number {
   }
 }
 
-function normalizeConcToMgPerMl(c: MedicationConcentration): number {
+export function normalizeConcToMgPerMl(c: MedicationConcentration): number {
   if (c.units === 'mg/mL') return c.value;
   // mcg/mL -> mg/mL
   return c.value / 1000;
@@ -406,7 +405,7 @@ function deliveredDoseFrom(C_mg_per_mL: number, r_mL_per_hr: number, W_kg: numbe
   return (C_mg_per_mL * r_mL_per_hr) / (U * W_kg);
 }
 
-function chooseSyringeForVolume(volMl: number, syringes: readonly SyringeDef[]): SyringeDef {
+export function chooseSyringeForVolume(volMl: number, syringes: readonly SyringeDef[]): SyringeDef {
   // Prefer the smallest syringe that can do the job in <= max fills,
   // but we choose the smallest that minimizes increment (precision). We'll compute fills later.
   const sorted = [...syringes].sort((a, b) => a.sizeCc - b.sizeCc || a.incrementMl - b.incrementMl);
@@ -428,10 +427,6 @@ function gcdInt(a: number, b: number): number {
     x = t;
   }
   return x;
-}
-
-function roundToIncrement(value: number, increment: number): number {
-  return Math.round(value / increment) * increment;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
