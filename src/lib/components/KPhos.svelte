@@ -559,6 +559,10 @@
   .kphos-plan dd { text-align: end; }
   .kphos-prep-values .ui-row-value { font-size: 1.0625rem; }
   .kphos-delivery-values { gap: 8px; margin-top: 8px; }
+  .kphos-delivery-values > div + div {
+    border-block-start: 1px solid var(--ui-divider);
+    padding-block-start: 8px;
+  }
   .kphos-delivery-summary { border-top: 1px solid var(--ui-divider); }
 
   .composition {
@@ -600,6 +604,13 @@
     .source-detail { display: inline; margin-inline-start: 6px; }
     .kphos-plan { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .kphos-delivery-summary { border-top: 0; border-inline-start: 1px solid var(--ui-divider); }
+    .kphos-recipe h3, .kphos-prep-values dt {
+      color: var(--ui-text-100);
+      font-size: 1rem;
+      font-weight: 650;
+    }
+    .kphos-prep-values .ui-row-value { font-size: 1.5rem; line-height: 1.25; }
+    .kphos-prep-values .ui-unit { font-size: 0.875rem; }
   }
 
   @media screen and (min-width: 1280px) {

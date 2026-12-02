@@ -22,7 +22,7 @@
   <div class="ui-field">
     <label class="ui-label lg:hidden" for={id}>{field.name} target</label>
     <div class="ui-label hidden lg:block">
-      <label for={id}>Target {electrolyte}</label>
+      <label for={id}>Target <strong class="uppercase">{electrolyte}</strong></label>
       <button type="button" class="ui-inline-switch" aria-label={`Target ${electrolyte} ${phrase}${suffix}`}
         title={`Switch to ${basis === 'added' ? 'total' : 'added'} ${electrolyte}`}
         on:click={() => basis = basis === 'added' ? 'total' : 'added'}>{phrase}</button>{suffix}
